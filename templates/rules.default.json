@@ -1,0 +1,66 @@
+[
+  {
+    "name": "Rose → Slime",
+    "trigger": "gift",
+    "filter": "Rose",
+    "min_quantity": 1,
+    "actions": [{ "action": "spawn", "target": "slime", "amount": 1 }]
+  },
+  {
+    "name": "Doughnut → Heal",
+    "trigger": "gift",
+    "filter": "Doughnut",
+    "min_quantity": 1,
+    "actions": [{ "action": "heal", "target": "player", "amount": 20 }]
+  },
+  {
+    "name": "Lion → Boss",
+    "trigger": "gift",
+    "filter": "Lion",
+    "min_quantity": 1,
+    "actions": [{ "action": "spawn", "target": "void_dragon", "amount": 1 }]
+  },
+  {
+    "name": "100 likes → Heal",
+    "trigger": "like",
+    "min_quantity": 100,
+    "actions": [{ "action": "heal", "target": "player", "amount": 10 }]
+  },
+  {
+    "name": "New follower → NPC",
+    "trigger": "follow",
+    "actions": [{ "action": "spawn", "target": "npc", "amount": 1 }]
+  },
+  {
+    "name": "!fire → Fireball",
+    "trigger": "chat",
+    "filter": "!fire",
+    "cooldown_ms": 1500,
+    "actions": [{ "action": "command", "target": "fireball", "amount": 1 }]
+  },
+  {
+    "name": "Share → Chest",
+    "trigger": "share",
+    "actions": [{ "action": "spawn", "target": "chest", "amount": 1 }]
+  },
+  {
+    "name": "Subscription → Ally",
+    "trigger": "subscribe",
+    "actions": [{ "action": "spawn", "target": "ally", "amount": 1 }]
+  },
+  {
+    "name": "5+ combo → Multiply enemies",
+    "trigger": "gift",
+    "filter": "",
+    "min_quantity": 5,
+    "cooldown_ms": 5000,
+    "actions": [
+      {
+        "action": "command",
+        "target": "multiply_enemies",
+        "amount": 2,
+        "text": "Gift combo received"
+      }
+    ]
+  }
+]

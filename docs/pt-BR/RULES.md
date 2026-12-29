@@ -90,7 +90,7 @@ Cada ação vira um evento independente `type: "action"` e é transmitida pelo W
 
 ## Presets
 
-O OpenTik inicia com nove regras (veja a tabela no README). Você pode desativá-las, editá-las ou excluí-las. Se `rules.json` não existir, os presets são gravados; se existir uma lista vazia, ela é respeitada (nenhuma regra é recriada).
+O OpenTik inicia com nove regras em inglês definidas em `templates/rules.default.json` (Rose → Slime, Doughnut → Heal etc.). Você pode desativá-las, editá-las ou excluí-las. Para trocar os presets sem recompilar, copie `templates/rules.pt-BR.json` (ou crie o seu) para `opentik-data/rules.default.json` antes do primeiro boot — quando `rules.json` ainda não existe, esse arquivo é usado como template inicial. Se `rules.json` não existir, os presets são gravados; se existir uma lista vazia, ela é respeitada (nenhuma regra é recriada).
 
 ## Exemplos de receitas
 
@@ -156,10 +156,10 @@ O OpenTik inicia com nove regras (veja a tabela no README). Você pode desativá
 - O monitor de eventos mostra o evento de entrada seguido das ações (`⚡`).
 - `GET /api/v1/events?limit=50` traz o histórico recente em memória.
 - Para isolar uma regra, desative as demais no painel e observe o log da simulação.
-- Regras inválidas não são carregadas na inicialização (são descartadas com log); corrija por `rules.json` ou recrie pelo painel.
+- Regras inválidas não são carregadas na inicialização (são descartadas); corrija por `rules.json` ou recrie pelo painel.
 
 ## Observações
 
 - O motor não executa código vindo do chat. O chat apenas compara texto com filtros e emite ações tipadas.
-- O editor web cobre todos os campos; o estúdio nativo permite ativar/desativar e excluir regras e aponta para o painel web para edição completa.
+- O editor web cobre todos os campos e segue o idioma da interface; o estúdio nativo permite ativar/desativar e excluir regras e aponta para o painel web para edição completa. Nomes de regras e textos de ações são dados do usuário e não são traduzidos.
 - O editor visual em grafo (estilo Blueprints) está no roadmap; o modelo atual é uma lista de regras com gatilho → filtro → ações.

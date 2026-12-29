@@ -182,11 +182,11 @@ fn apply_status(state: &AppState, status: &str, url: &str, reconnects: u32, erro
 async fn relay_once(state: &AppState, url: &str) -> Result<(), String> {
     let (stream, _) = tokio_tungstenite::connect_async(url)
         .await
-        .map_err(|e| format!("Falha ao conectar ao relay: {e}"))?;
+        .map_err(|e| format!("Failed to connect to the relay: {e}"))?;
     let (mut write, mut read) = stream.split();
     apply_status(state, "connected", url, 0, None);
     let mut ev = LiveEvent::new("system", "relay");
-    ev.detail = Some(format!("Relay conectado: {url}"));
+    ev.detail = Some(format!("Relay connected: {url}"));
     state.ingest(ev);
 
     while let Some(incoming) = read.next().await {
@@ -197,7 +197,7 @@ async fn relay_once(state: &AppState, url: &str) -> Result<(), String> {
                         state.ingest(event);
                     }
                 }
-                Err(err) => tracing::debug!("Mensagem de relay não-JSON ignorada: {err}"),
+                Err(err) => tracing::debug!("Ignored non-JSON relay message: {err}"),
             },
             Ok(Message::Binary(bytes)) => {
                 if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
@@ -209,12 +209,12 @@ async fn relay_once(state: &AppState, url: &str) -> Result<(), String> {
             Ok(Message::Ping(payload)) => {
                 let _ = write.send(Message::Ping(payload)).await;
             }
-            Ok(Message::Close(_)) => return Err("O relay encerrou a conexão.".to_string()),
+            Ok(Message::Close(_)) => return Err("The relay closed the connection.".to_string()),
             Ok(_) => {}
-            Err(err) => return Err(format!("Erro no WebSocket do relay: {err}")),
+            Err(err) => return Err(format!("Relay WebSocket error: {err}")),
         }
     }
-    Err("Conexão do relay encerrada.".to_string())
+    Err("Relay connection closed.".to_string())
 }
 
 /// Executa o relay com reconexão exponencial até ser abortado.
@@ -226,10 +226,10 @@ pub async fn run(state: AppState, url: String) {
             "error",
             &url,
             0,
-            Some("A URL do relay deve começar com ws:// ou wss://.".to_string()),
+            Some("The relay URL must start with ws:// or wss://.".to_string()),
         );
         let mut ev = LiveEvent::new("system", "relay");
-        ev.detail = Some("URL de relay inválida.".to_string());
+        ev.detail = Some("Invalid relay URL.".to_string());
         state.ingest(ev);
         return;
     }

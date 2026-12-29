@@ -1,11 +1,14 @@
-//! Estúdio nativo opcional (eframe/egui) com player de música (rodio) e painel ao vivo.
+//! Native studio (eframe/egui) with music player (rodio) and live dashboard.
 //!
-//! Compile com `cargo run --release --features desktop -- --studio`.
-//! O painel web continua sendo a interface completa (editor de regras, upload etc.).
+//! Build with `cargo run --release --features desktop -- --studio`.
+//! The web panel remains the full-featured interface (rules editor, uploads).
+//! All visible strings come from the active locale (`en` default, `pt-BR`, or
+//! any custom locale in `opentik-data/locales`), following `config.language`.
 
-use crate::model::{Config, LiveEvent, Rule, SimulateRequest, APP_NAME, VERSION};
+use crate::model::{Config, LiveEvent, Rule, SimulateRequest, VERSION};
 use crate::state::AppState;
 use eframe::egui::{self, Align, Color32, Layout, RichText, Stroke};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -83,6 +86,8 @@ fn apply_style(ctx: &egui::Context) {
 struct StudioApp {
     state: AppState,
     tab: Tab,
+    lang: String,
+    locale: BTreeMap<String, String>,
     provider: String,
     channel: String,
     room_id: String,
@@ -95,6 +100,9 @@ struct StudioApp {
     sim_viewers: String,
     sim_total_viewers: String,
     music_path: String,
+    cfg_language: String,
+    cfg_brand_name: String,
+    cfg_brand_tagline: String,
     cfg_signer: String,
     cfg_ua: String,
     cfg_auto_provider: String,
@@ -117,9 +125,13 @@ impl StudioApp {
         } else {
             c.auto_connect_channel.clone()
         };
+        let lang = c.language.clone();
+        let locale = state.i18n().merged(&lang);
         Self {
             state,
             tab: Tab::Dashboard,
+            lang,
+            locale,
             provider,
             channel,
             room_id: String::new(),
@@ -132,13 +144,39 @@ impl StudioApp {
             sim_viewers: "1284".to_string(),
             sim_total_viewers: "5000".to_string(),
             music_path: String::new(),
-            cfg_signer: c.tiktok_signer_url,
-            cfg_ua: c.tiktok_user_agent,
-            cfg_auto_provider: c.auto_connect_provider,
-            cfg_auto_channel: c.auto_connect_channel,
+            cfg_language: c.language.clone(),
+            cfg_brand_name: c.brand_name.clone(),
+            cfg_brand_tagline: c.brand_tagline.clone(),
+            cfg_signer: c.tiktok_signer_url.clone(),
+            cfg_ua: c.tiktok_user_agent.clone(),
+            cfg_auto_provider: c.auto_connect_provider.clone(),
+            cfg_auto_channel: c.auto_connect_channel.clone(),
             cfg_msg: None,
             flash: None,
         }
+    }
+
+    fn refresh_locale(&mut self) {
+        let cfg = self.state.config();
+        if cfg.language != self.lang || self.locale.is_empty() {
+            self.lang = cfg.language.clone();
+            self.locale = self.state.i18n().merged(&self.lang);
+        }
+    }
+
+    fn t(&self, key: &str) -> String {
+        self.locale
+            .get(key)
+            .cloned()
+            .unwrap_or_else(|| key.to_string())
+    }
+
+    fn tf(&self, key: &str, vars: &[(&str, String)]) -> String {
+        let mut out = self.t(key);
+        for (name, value) in vars {
+            out = out.replace(&format!("{{{name}}}"), value);
+        }
+        out
     }
 
     fn notify(&mut self, message: impl Into<String>, error: bool) {
@@ -146,7 +184,7 @@ impl StudioApp {
     }
 
     // -----------------------------------------------------------------------
-    // Helpers visuais
+    // Helpers
     // -----------------------------------------------------------------------
     fn card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
         let target_width = (ui.available_width() - 34.0).max(120.0);
@@ -214,17 +252,30 @@ impl StudioApp {
     // App
     // -----------------------------------------------------------------------
     fn ui_root(&mut self, ui: &mut egui::Ui) {
+        self.refresh_locale();
         let ctx = ui.ctx().clone();
         ctx.request_repaint_after(Duration::from_millis(300));
         let status = self.state.status();
         let conn = &status.connection;
         let (conn_color, conn_label) = match conn.state.as_str() {
-            "connected" => (MINT, format!("Conectado · {}", conn.provider)),
-            "connecting" => (AMBER, "Conectando…".to_string()),
-            "reconnecting" => (AMBER, format!("Reconectando… ({})", conn.reconnects)),
-            "error" => (RED, "Erro de conexão".to_string()),
-            _ => (DIM, "Desconectado".to_string()),
+            "connected" => (
+                MINT,
+                format!("{} · {}", self.t("conn.state.connected"), conn.provider),
+            ),
+            "connecting" => (AMBER, self.t("conn.state.connecting")),
+            "reconnecting" => (
+                AMBER,
+                format!(
+                    "{} ({})",
+                    self.t("conn.state.reconnecting"),
+                    conn.reconnects
+                ),
+            ),
+            "error" => (RED, self.t("conn.state.error")),
+            _ => (DIM, self.t("conn.state.disconnected")),
         };
+        let brand = self.state.brand_name();
+        let kicker = self.t("studio.kicker");
 
         egui::CentralPanel::default()
             .frame(
@@ -234,22 +285,19 @@ impl StudioApp {
             )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(APP_NAME).size(22.0).strong().color(TEXT));
-                    ui.label(
-                        RichText::new("STUDIO NATIVO")
-                            .size(9.5)
-                            .strong()
-                            .color(PINK),
-                    );
+                    ui.label(RichText::new(brand).size(22.0).strong().color(TEXT));
+                    ui.label(RichText::new(kicker).size(9.5).strong().color(PINK));
                     ui.add_space(16.0);
-                    for (tab, label) in [
-                        (Tab::Dashboard, "Dashboard"),
-                        (Tab::Simulator, "Simulador"),
-                        (Tab::Rules, "Regras"),
-                        (Tab::Music, "Música"),
-                        (Tab::Settings, "Configurações"),
-                    ] {
-                        ui.selectable_value(&mut self.tab, tab, label);
+                    let tabs = [
+                        (Tab::Dashboard, "nav.dashboard"),
+                        (Tab::Simulator, "nav.simulator"),
+                        (Tab::Rules, "nav.rules"),
+                        (Tab::Music, "nav.music"),
+                        (Tab::Settings, "nav.settings"),
+                    ];
+                    for (tab, key) in tabs {
+                        let label = self.t(key);
+                        ui.selectable_value(&mut self.tab, tab, label.as_str());
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
@@ -305,12 +353,7 @@ impl StudioApp {
                     self.stats_grid(ui, status);
                     ui.add_space(gap);
                     Self::card(ui, |ui| {
-                        self.feed_card(
-                            ui,
-                            "Monitor de eventos",
-                            "Últimos eventos normalizados recebidos pelo motor.",
-                            false,
-                        )
+                        self.feed_card(ui, "feed.title", "feed.desc", false)
                     });
                 },
             );
@@ -337,88 +380,82 @@ impl StudioApp {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(
-                    RichText::new("CONEXÃO AO VIVO")
+                    RichText::new(self.t("conn.kicker"))
                         .size(10.0)
                         .strong()
                         .color(MUTED),
                 );
                 ui.label(
-                    RichText::new("Conecte sua live")
+                    RichText::new(self.t("conn.title"))
                         .size(20.0)
                         .strong()
                         .color(TEXT),
                 );
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let (color, label) = match c.state.as_str() {
-                    "connected" => (MINT, "Conectado"),
-                    "connecting" => (AMBER, "Conectando…"),
-                    "reconnecting" => (AMBER, "Reconectando…"),
-                    "error" => (RED, "Erro"),
-                    _ => (DIM, "Desconectado"),
+                let (color, key) = match c.state.as_str() {
+                    "connected" => (MINT, "conn.state.connected"),
+                    "connecting" => (AMBER, "conn.state.connecting"),
+                    "reconnecting" => (AMBER, "conn.state.reconnecting"),
+                    "error" => (RED, "conn.state.error"),
+                    _ => (DIM, "conn.state.disconnected"),
                 };
-                ui.label(RichText::new(label).strong().color(color));
+                ui.label(RichText::new(self.t(key)).strong().color(color));
             });
         });
-        ui.label(
-            RichText::new("Receba presentes, chat, curtidas e seguidores direto no motor local.")
-                .size(12.0)
-                .color(MUTED),
-        );
+        ui.label(RichText::new(self.t("conn.desc")).size(12.0).color(MUTED));
         ui.add_space(8.0);
 
         ui.horizontal(|ui| {
-            for (id, label) in [
-                ("tiktok", "TikTok LIVE"),
-                ("simulator", "Simulador"),
-                ("relay", "Relay WS"),
-            ] {
-                if ui.selectable_label(self.provider == id, label).clicked() {
+            for id in ["tiktok", "simulator", "relay"] {
+                let label = self.t(&format!("provider.{id}.label"));
+                if ui
+                    .selectable_label(self.provider == id, label.as_str())
+                    .clicked()
+                {
                     self.provider = id.to_string();
                 }
             }
         });
         ui.add_space(4.0);
-        let channel_label = match self.provider.as_str() {
-            "simulator" => "Rótulo do simulador (opcional)",
-            "relay" => "URL do WebSocket relay",
-            _ => "Canal do TikTok (@usuario ou link da live)",
-        };
-        ui.label(RichText::new(channel_label).size(11.5).color(MUTED));
-        let hint = match self.provider.as_str() {
-            "simulator" => "simulador local",
-            "relay" => "ws://localhost:9000",
-            _ => "@seucanal ou https://www.tiktok.com/@seucanal/live",
-        };
-        Self::text_edit(ui, &mut self.channel, hint);
+        ui.label(
+            RichText::new(self.t(&format!("provider.{}.channel_label", self.provider)))
+                .size(11.5)
+                .color(MUTED),
+        );
+        let hint = self.t(&format!("provider.{}.placeholder", self.provider));
         if self.provider == "tiktok" {
+            Self::text_edit(ui, &mut self.channel, &hint);
             ui.label(
-                RichText::new("room_id (opcional — detectado automaticamente)")
+                RichText::new(self.t("conn.room_label"))
                     .size(11.5)
                     .color(MUTED),
             );
-            Self::text_edit(ui, &mut self.room_id, "ex.: 7483920192837465");
+            let room_hint = self.t("conn.room_placeholder");
+            Self::text_edit(ui, &mut self.room_id, &room_hint);
+        } else {
+            Self::text_edit(ui, &mut self.channel, &hint);
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             let label = if active {
                 if c.state == "connecting" {
-                    "Cancelar"
+                    self.t("conn.cancel")
                 } else {
-                    "Desconectar"
+                    self.t("conn.disconnect")
                 }
             } else {
-                "Conectar"
+                self.t("conn.connect")
             };
             let btn = if active {
                 Self::accent(
                     ui,
-                    label,
+                    &label,
                     Color32::from_rgb(70, 28, 40),
                     Color32::from_rgb(255, 178, 188),
                 )
             } else {
-                Self::accent(ui, label, PINK, Color32::WHITE)
+                Self::accent(ui, &label, PINK, Color32::WHITE)
             };
             if btn.clicked() {
                 if active {
@@ -426,12 +463,8 @@ impl StudioApp {
                 } else {
                     let provider = self.provider.clone();
                     let mut channel = self.channel.trim().to_string();
-                    if provider == "simulator" {
-                        channel = if channel.is_empty() {
-                            "simulator".to_string()
-                        } else {
-                            channel
-                        };
+                    if provider == "simulator" && channel.is_empty() {
+                        channel = "simulator".to_string();
                     }
                     let room = if provider == "tiktok" && !self.room_id.trim().is_empty() {
                         Some(self.room_id.trim().to_string())
@@ -445,7 +478,7 @@ impl StudioApp {
             }
             if self.provider == "tiktok" {
                 ui.label(
-                    RichText::new("TikTok real costuma exigir assinante (Configurações).")
+                    RichText::new(self.t("conn.tiktok_note"))
                         .size(11.0)
                         .color(DIM),
                 );
@@ -467,44 +500,38 @@ impl StudioApp {
                     format!("{}m {:02}s", secs / 60, secs % 60)
                 })
                 .unwrap_or_else(|| "—".to_string());
+            let provider = if c.provider.is_empty() {
+                "—"
+            } else {
+                c.provider.as_str()
+            };
+            let channel = if c.channel.is_empty() {
+                "—"
+            } else {
+                c.channel.as_str()
+            };
+            let room = if c.room_id.is_empty() {
+                "—"
+            } else {
+                c.room_id.as_str()
+            };
             ui.label(
-                RichText::new(format!(
-                    "Provedor: {}",
-                    if c.provider.is_empty() {
-                        "—"
-                    } else {
-                        c.provider.as_str()
-                    }
-                ))
-                .size(11.5)
-                .color(MUTED),
+                RichText::new(format!("{}: {provider}", self.t("conn.meta_provider")))
+                    .size(11.5)
+                    .color(MUTED),
             );
             ui.label(
-                RichText::new(format!(
-                    "Canal: {}",
-                    if c.channel.is_empty() {
-                        "—"
-                    } else {
-                        c.channel.as_str()
-                    }
-                ))
-                .size(11.5)
-                .color(MUTED),
+                RichText::new(format!("{}: {channel}", self.t("conn.meta_channel")))
+                    .size(11.5)
+                    .color(MUTED),
             );
             ui.label(
-                RichText::new(format!(
-                    "Sala: {}",
-                    if c.room_id.is_empty() {
-                        "—"
-                    } else {
-                        c.room_id.as_str()
-                    }
-                ))
-                .size(11.5)
-                .color(MUTED),
+                RichText::new(format!("{}: {room}", self.t("conn.meta_room")))
+                    .size(11.5)
+                    .color(MUTED),
             );
             ui.label(
-                RichText::new(format!("Ativa há: {since}"))
+                RichText::new(format!("{}: {since}", self.t("conn.meta_since")))
                     .size(11.5)
                     .color(MUTED),
             );
@@ -518,22 +545,34 @@ impl StudioApp {
         } else {
             s.unique_viewers as i64
         };
-        let cards: [(&str, String, Color32); 6] = [
-            ("ESPECTADORES", viewers.to_string(), MINT),
-            ("EVENTOS / MIN", s.events_per_minute.to_string(), PINK),
-            ("PRESENTES", s.gifts.to_string(), AMBER),
+        let cards: [(String, String, Color32); 6] = [
             (
-                "DIAMANTES",
+                self.t("stats.viewers").to_uppercase(),
+                viewers.to_string(),
+                MINT,
+            ),
+            (
+                self.t("stats.events_per_minute").to_uppercase(),
+                s.events_per_minute.to_string(),
+                PINK,
+            ),
+            (
+                self.t("stats.gifts").to_uppercase(),
+                s.gifts.to_string(),
+                AMBER,
+            ),
+            (
+                self.t("stats.diamonds").to_uppercase(),
                 s.diamonds.to_string(),
                 Color32::from_rgb(147, 135, 255),
             ),
             (
-                "CURTIDAS",
+                self.t("stats.likes").to_uppercase(),
                 s.likes.to_string(),
                 Color32::from_rgb(255, 108, 130),
             ),
             (
-                "AÇÕES",
+                self.t("stats.actions").to_uppercase(),
                 s.actions_fired.to_string(),
                 Color32::from_rgb(87, 227, 145),
             ),
@@ -548,7 +587,7 @@ impl StudioApp {
                     .show(&mut cols[i], |ui| {
                         ui.set_min_width(ui.available_width());
                         ui.set_min_height(44.0);
-                        ui.label(RichText::new(*label).size(9.0).strong().color(DIM));
+                        ui.label(RichText::new(label).size(9.0).strong().color(DIM));
                         ui.label(RichText::new(value).size(22.0).strong().color(*color));
                     });
             }
@@ -571,83 +610,136 @@ impl StudioApp {
         }
     }
 
-    fn event_text(ev: &LiveEvent) -> (String, String) {
+    fn event_text(&self, ev: &LiveEvent) -> (String, String) {
         let user = ev
             .display_name
             .clone()
             .or_else(|| ev.username.clone())
-            .unwrap_or_else(|| "Espectador".to_string());
+            .unwrap_or_else(|| self.t("studio.evt.no_user"));
         let handle = ev
             .username
             .as_ref()
             .map(|u| format!("@{u}"))
             .unwrap_or_default();
         match ev.kind.as_str() {
-            "gift" => (
-                format!(
-                    "{user} enviou {} ×{}",
-                    ev.gift_name.as_deref().unwrap_or("Presente"),
-                    ev.quantity.unwrap_or(1)
-                ),
-                format!(
-                    "{handle} · {} diamantes por unidade{}",
-                    ev.diamonds.unwrap_or(0),
-                    if ev.combo_completed == Some(false) {
-                        " · combo em andamento"
-                    } else {
-                        ""
-                    }
-                ),
-            ),
+            "gift" => {
+                let qty = ev.quantity.unwrap_or(1);
+                let diamonds = ev.diamonds.unwrap_or(0);
+                let combo = if ev.combo_completed == Some(false) {
+                    self.t("studio.evt.combo")
+                } else {
+                    String::new()
+                };
+                (
+                    self.tf(
+                        "studio.evt.gift_title",
+                        &[
+                            ("user", user),
+                            (
+                                "gift",
+                                ev.gift_name.clone().unwrap_or_else(|| "Gift".to_string()),
+                            ),
+                            ("qty", qty.to_string()),
+                        ],
+                    ),
+                    self.tf(
+                        "studio.evt.gift_sub",
+                        &[
+                            ("handle", handle),
+                            ("diamonds", diamonds.to_string()),
+                            ("total", (diamonds * qty).to_string()),
+                            ("combo", combo),
+                        ],
+                    ),
+                )
+            }
             "chat" => (
                 format!("{user}: {}", ev.message.as_deref().unwrap_or("")),
                 handle,
             ),
             "like" => (
-                format!("{user} curtiu +{}", ev.count.unwrap_or(1)),
-                format!("{handle} · total {} curtidas", ev.total_likes.unwrap_or(0)),
+                self.tf(
+                    "studio.evt.like_title",
+                    &[("user", user), ("count", ev.count.unwrap_or(1).to_string())],
+                ),
+                self.tf(
+                    "studio.evt.like_sub",
+                    &[
+                        ("handle", handle),
+                        ("total", ev.total_likes.unwrap_or(0).to_string()),
+                    ],
+                ),
             ),
-            "follow" => (format!("{user} seguiu o canal"), handle),
-            "share" => (format!("{user} compartilhou a live"), handle),
+            "follow" => (
+                self.tf("studio.evt.follow_title", &[("user", user)]),
+                handle,
+            ),
+            "share" => (self.tf("studio.evt.share_title", &[("user", user)]), handle),
             "subscribe" => (
-                format!("{user} fez uma inscrição"),
-                format!("{handle} · mês {}", ev.sub_month.unwrap_or(1)),
+                self.tf("studio.evt.subscribe_title", &[("user", user)]),
+                self.tf(
+                    "studio.evt.subscribe_sub",
+                    &[
+                        ("handle", handle),
+                        ("month", ev.sub_month.unwrap_or(1).to_string()),
+                    ],
+                ),
             ),
-            "join" => (format!("{user} entrou na live"), handle),
+            "join" => (self.tf("studio.evt.join_title", &[("user", user)]), handle),
             "viewer_count" => (
-                format!("Plateia agora: {}", ev.viewers.unwrap_or(0)),
-                format!("Total: {}", ev.total_viewers.unwrap_or(0)),
-            ),
-            "action" => (
-                format!(
-                    "{} {} ×{}",
-                    ev.action.as_deref().unwrap_or("ação"),
-                    ev.target.as_deref().unwrap_or(""),
-                    ev.amount.unwrap_or(0)
+                self.tf(
+                    "studio.evt.viewers_title",
+                    &[("n", ev.viewers.unwrap_or(0).to_string())],
                 ),
-                format!(
-                    "Regra “{}”{}",
-                    ev.rule_name.as_deref().unwrap_or("—"),
-                    if handle.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" · por {handle}")
-                    }
+                self.tf(
+                    "studio.evt.total",
+                    &[("n", ev.total_viewers.unwrap_or(0).to_string())],
                 ),
             ),
+            "action" => {
+                let action = ev
+                    .action
+                    .clone()
+                    .unwrap_or_else(|| self.t("studio.evt.action_word"));
+                let user_part = if handle.is_empty() {
+                    String::new()
+                } else {
+                    self.tf("studio.evt.by", &[("handle", handle)])
+                };
+                (
+                    self.tf(
+                        "studio.evt.action_title",
+                        &[
+                            ("action", action),
+                            ("target", ev.target.clone().unwrap_or_default()),
+                            ("amount", ev.amount.unwrap_or(0).to_string()),
+                        ],
+                    ),
+                    self.tf(
+                        "studio.evt.rule",
+                        &[
+                            (
+                                "rule",
+                                ev.rule_name.clone().unwrap_or_else(|| "—".to_string()),
+                            ),
+                            ("user", user_part),
+                        ],
+                    ),
+                )
+            }
             "system" => (
                 ev.detail
                     .clone()
-                    .unwrap_or_else(|| "Evento de sistema".to_string()),
-                format!("origem: {}", ev.source),
+                    .unwrap_or_else(|| self.t("studio.evt.system_fallback")),
+                self.tf("studio.evt.origin", &[("source", ev.source.clone())]),
             ),
             _ => (ev.kind.clone(), handle),
         }
     }
 
-    fn event_row(ui: &mut egui::Ui, ev: &LiveEvent) {
+    fn event_row(&self, ui: &mut egui::Ui, ev: &LiveEvent) {
         let (tag, color) = Self::event_tag(ev);
-        let (title, sub) = Self::event_text(ev);
+        let (title, sub) = self.event_text(ev);
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(4, 6))
             .show(ui, |ui| {
@@ -682,8 +774,16 @@ impl StudioApp {
         ui.separator();
     }
 
-    fn feed_card(&mut self, ui: &mut egui::Ui, title: &str, subtitle: &str, simulator_only: bool) {
-        Self::section_title(ui, title, subtitle);
+    fn feed_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        title_key: &str,
+        subtitle_key: &str,
+        simulator_only: bool,
+    ) {
+        let title = self.t(title_key);
+        let subtitle = self.t(subtitle_key);
+        Self::section_title(ui, &title, &subtitle);
         let events: Vec<LiveEvent> = self
             .state
             .events(80)
@@ -698,11 +798,16 @@ impl StudioApp {
             .take(30)
             .collect();
         if events.is_empty() {
-            ui.label(
-                RichText::new("Nenhum evento ainda. Use o simulador ou conecte uma live.")
-                    .size(12.0)
-                    .color(MUTED),
-            );
+            let text = if simulator_only {
+                format!(
+                    "{} {}",
+                    self.t("sim.log_empty_title"),
+                    self.t("sim.log_empty_text")
+                )
+            } else {
+                self.t("studio.no_events")
+            };
+            ui.label(RichText::new(text).size(12.0).color(MUTED));
             return;
         }
         egui::ScrollArea::vertical()
@@ -715,20 +820,17 @@ impl StudioApp {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for ev in events {
-                    Self::event_row(ui, &ev);
+                    self.event_row(ui, &ev);
                 }
             });
     }
 
     fn simulate(&mut self, req: SimulateRequest) {
         match self.state.simulate(req) {
-            Ok((_, actions)) => self.notify(
-                format!(
-                    "Evento simulado · {} ação(ões) disparada(s).",
-                    actions.len()
-                ),
-                false,
-            ),
+            Ok((_, actions)) => {
+                let msg = self.tf("studio.simulated", &[("n", actions.len().to_string())]);
+                self.notify(msg, false);
+            }
             Err(err) => self.notify(err, true),
         }
     }
@@ -747,7 +849,8 @@ impl StudioApp {
     fn simulate_chat_text(&mut self, message: &str) {
         let message = message.trim().to_string();
         if message.is_empty() {
-            self.notify("Digite uma mensagem para o chat.", true);
+            let msg = self.t("sim.err_chat");
+            self.notify(msg, true);
             return;
         }
         self.simulate(SimulateRequest {
@@ -759,12 +862,14 @@ impl StudioApp {
     }
 
     fn quick_sim_card(&mut self, ui: &mut egui::Ui) {
-        Self::section_title(
-            ui,
-            "Simulador rápido",
-            "Dispare interações de teste sem abrir uma live.",
+        let title = self.t("quick.title");
+        let desc = self.t("quick.desc");
+        Self::section_title(ui, &title, &desc);
+        ui.label(
+            RichText::new(self.t("sim.user_label"))
+                .size(11.0)
+                .color(MUTED),
         );
-        ui.label(RichText::new("Espectador de teste").size(11.0).color(MUTED));
         Self::text_edit(ui, &mut self.sim_user, "sim_player");
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
@@ -773,7 +878,7 @@ impl StudioApp {
                     self.simulate_gift(gift, qty, true);
                 }
             }
-            if Self::ghost(ui, "+100 curtidas").clicked() {
+            if Self::ghost(ui, &self.t("studio.quick_100")).clicked() {
                 self.simulate(SimulateRequest {
                     kind: Some("like".into()),
                     username: Some(self.sim_user.clone()),
@@ -781,7 +886,7 @@ impl StudioApp {
                     ..Default::default()
                 });
             }
-            if Self::ghost(ui, "Seguir").clicked() {
+            if Self::ghost(ui, &self.t("studio.follow")).clicked() {
                 self.simulate(SimulateRequest {
                     kind: Some("follow".into()),
                     username: Some(self.sim_user.clone()),
@@ -797,7 +902,7 @@ impl StudioApp {
                     .hint_text("!fire")
                     .desired_width(w),
             );
-            if Self::accent(ui, "Enviar", PINK, Color32::WHITE).clicked() {
+            if Self::accent(ui, &self.t("studio.send"), PINK, Color32::WHITE).clicked() {
                 let msg = self.sim_chat.clone();
                 self.simulate_chat_text(&msg);
             }
@@ -805,11 +910,9 @@ impl StudioApp {
     }
 
     fn api_card(&self, ui: &mut egui::Ui, status: &crate::model::StatusResponse) {
-        Self::section_title(
-            ui,
-            "API local em tempo real",
-            "Plugins Godot, Unity e Unreal conectam direto neste WebSocket.",
-        );
+        let title = self.t("api.title");
+        let desc = self.t("studio.api_desc");
+        Self::section_title(ui, &title, &desc);
         let rows = [
             ("REST", status.server.api_base.clone() + "/api/v1", PINK),
             ("WS", status.server.ws_url.clone(), MINT),
@@ -840,7 +943,7 @@ impl StudioApp {
                             )
                             .truncate(),
                         );
-                        if ui.small_button("Copiar").clicked() {
+                        if ui.small_button(self.t("common.copy")).clicked() {
                             ui.ctx().copy_text(url.clone());
                         }
                     });
@@ -849,21 +952,21 @@ impl StudioApp {
         }
         ui.add_space(6.0);
         ui.label(
-            RichText::new("Editor completo de regras, uploads, eventos e ranking no painel web:")
+            RichText::new(self.t("studio.web_editor_hint"))
                 .size(11.0)
                 .color(DIM),
         );
         let web_url = format!("{}/", status.server.api_base);
         ui.horizontal(|ui| {
             ui.label(RichText::new(&web_url).monospace().size(11.0).color(PINK));
-            if ui.small_button("Copiar link").clicked() {
+            if ui.small_button(self.t("studio.copy_link")).clicked() {
                 ui.ctx().copy_text(web_url);
             }
         });
     }
 
     // -----------------------------------------------------------------------
-    // Simulador
+    // Simulator
     // -----------------------------------------------------------------------
     fn simulator(&mut self, ui: &mut egui::Ui) {
         let gap = 12.0;
@@ -871,104 +974,190 @@ impl StudioApp {
         let left_w = ((width - gap) * 0.56).max(380.0);
         let right_w = (width - gap - left_w).max(260.0);
         ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(egui::vec2(left_w, 0.0), Layout::top_down(Align::Min), |ui| {
-                ui.set_width(left_w);
-                Self::card(ui, |ui| {
-                    Self::section_title(ui, "Espectador de teste", "Usado em todos os eventos de simulação.");
-                    Self::text_edit(ui, &mut self.sim_user, "sim_player");
-                    ui.add_space(8.0);
-                    ui.separator();
-                    ui.add_space(8.0);
-                    Self::section_title(ui, "Presente", "Regras de combo disparam ao completar (ou a cada tick, se configurado).");
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new("Presente").size(11.0).color(MUTED));
-                            ui.add(egui::TextEdit::singleline(&mut self.sim_gift).desired_width(220.0));
+            ui.allocate_ui_with_layout(
+                egui::vec2(left_w, 0.0),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.set_width(left_w);
+                    Self::card(ui, |ui| {
+                        let t1 = self.t("sim.user_label");
+                        let t2 = self.t("sim.user_hint");
+                        Self::section_title(ui, &t1, &t2);
+                        Self::text_edit(ui, &mut self.sim_user, "sim_player");
+                        ui.add_space(8.0);
+                        ui.separator();
+                        ui.add_space(8.0);
+                        let t3 = self.t("sim.gift_title");
+                        let t4 = self.t("sim.gift_desc");
+                        Self::section_title(ui, &t3, &t4);
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(
+                                    RichText::new(self.t("sim.gift_label"))
+                                        .size(11.0)
+                                        .color(MUTED),
+                                );
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.sim_gift)
+                                        .desired_width(220.0),
+                                );
+                            });
+                            ui.vertical(|ui| {
+                                ui.label(
+                                    RichText::new(self.t("sim.qty_label"))
+                                        .size(11.0)
+                                        .color(MUTED),
+                                );
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.sim_qty)
+                                        .desired_width(80.0),
+                                );
+                            });
                         });
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new("Quantidade").size(11.0).color(MUTED));
-                            ui.add(egui::TextEdit::singleline(&mut self.sim_qty).desired_width(80.0));
+                        let combo_label = self.t("sim.combo_label");
+                        ui.checkbox(&mut self.sim_combo, combo_label);
+                        let gift_btn = self.t("sim.send_gift");
+                        if Self::accent(ui, &gift_btn, PINK, Color32::WHITE).clicked() {
+                            let qty = self.sim_qty.trim().parse::<i64>().unwrap_or(1).max(1);
+                            let gift = self.sim_gift.trim().to_string();
+                            if gift.is_empty() {
+                                let msg = self.t("sim.err_gift");
+                                self.notify(msg, true);
+                            } else {
+                                self.simulate_gift(&gift, qty, self.sim_combo);
+                            }
+                        }
+                        ui.add_space(8.0);
+                        ui.separator();
+                        ui.add_space(8.0);
+                        let t5 = self.t("sim.interactions_title");
+                        let t6 = self.t("sim.interactions_desc");
+                        Self::section_title(ui, &t5, &t6);
+                        ui.horizontal(|ui| {
+                            let w = (ui.available_width() - 86.0).max(120.0);
+                            let chat_hint = self.t("sim.chat_placeholder");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.sim_chat)
+                                    .hint_text(chat_hint)
+                                    .desired_width(w),
+                            );
+                            if Self::accent(ui, &self.t("sim.send_chat"), PINK, Color32::WHITE)
+                                .clicked()
+                            {
+                                let msg = self.sim_chat.clone();
+                                self.simulate_chat_text(&msg);
+                            }
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            if Self::ghost(ui, &self.t("studio.follow")).clicked() {
+                                self.simulate(SimulateRequest {
+                                    kind: Some("follow".into()),
+                                    username: Some(self.sim_user.clone()),
+                                    ..Default::default()
+                                });
+                            }
+                            if Self::ghost(ui, &self.t("studio.share")).clicked() {
+                                self.simulate(SimulateRequest {
+                                    kind: Some("share".into()),
+                                    username: Some(self.sim_user.clone()),
+                                    ..Default::default()
+                                });
+                            }
+                            if Self::ghost(ui, &self.t("studio.subscribe")).clicked() {
+                                self.simulate(SimulateRequest {
+                                    kind: Some("subscribe".into()),
+                                    username: Some(self.sim_user.clone()),
+                                    sub_month: Some(1),
+                                    ..Default::default()
+                                });
+                            }
+                            if Self::ghost(ui, &self.t("studio.join")).clicked() {
+                                self.simulate(SimulateRequest {
+                                    kind: Some("join".into()),
+                                    username: Some(self.sim_user.clone()),
+                                    ..Default::default()
+                                });
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(self.t("stats.likes")).size(11.0).color(MUTED));
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.sim_likes).desired_width(70.0),
+                            );
+                            if Self::ghost(ui, &self.t("studio.sim_likes_btn")).clicked() {
+                                let count =
+                                    self.sim_likes.trim().parse::<i64>().unwrap_or(1).max(1);
+                                self.simulate(SimulateRequest {
+                                    kind: Some("like".into()),
+                                    username: Some(self.sim_user.clone()),
+                                    count: Some(count),
+                                    ..Default::default()
+                                });
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(self.t("studio.sim_online"))
+                                    .size(11.0)
+                                    .color(MUTED),
+                            );
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.sim_viewers)
+                                    .desired_width(70.0),
+                            );
+                            ui.label(
+                                RichText::new(self.t("studio.sim_total"))
+                                    .size(11.0)
+                                    .color(MUTED),
+                            );
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.sim_total_viewers)
+                                    .desired_width(70.0),
+                            );
+                            if Self::ghost(ui, &self.t("studio.update_audience")).clicked() {
+                                let viewers =
+                                    self.sim_viewers.trim().parse::<i64>().unwrap_or(0).max(0);
+                                let total = self
+                                    .sim_total_viewers
+                                    .trim()
+                                    .parse::<i64>()
+                                    .unwrap_or(viewers)
+                                    .max(viewers);
+                                self.simulate(SimulateRequest {
+                                    kind: Some("viewer_count".into()),
+                                    viewers: Some(viewers),
+                                    total_viewers: Some(total),
+                                    ..Default::default()
+                                });
+                            }
                         });
                     });
-                    ui.checkbox(&mut self.sim_combo, "Combo concluído (repeatEnd = true)");
-                    if Self::accent(ui, "Simular presente", PINK, Color32::WHITE).clicked() {
-                        let qty = self.sim_qty.trim().parse::<i64>().unwrap_or(1).max(1);
-                        let gift = self.sim_gift.trim().to_string();
-                        if gift.is_empty() {
-                            self.notify("Informe o nome do presente.", true);
-                        } else {
-                            self.simulate_gift(&gift, qty, self.sim_combo);
-                        }
-                    }
-                    ui.add_space(8.0);
-                    ui.separator();
-                    ui.add_space(8.0);
-                    Self::section_title(ui, "Interações", "Chat, curtidas, seguidores, compartilhamentos, inscrições e plateia.");
-                    ui.horizontal(|ui| {
-                        let w = (ui.available_width() - 86.0).max(120.0);
-                        ui.add(egui::TextEdit::singleline(&mut self.sim_chat).hint_text("Comentário: !fire").desired_width(w));
-                        if Self::accent(ui, "Enviar chat", PINK, Color32::WHITE).clicked() {
-                            let msg = self.sim_chat.clone();
-                            self.simulate_chat_text(&msg);
-                        }
-                    });
-                    ui.horizontal_wrapped(|ui| {
-                        if Self::ghost(ui, "Seguir").clicked() {
-                            self.simulate(SimulateRequest { kind: Some("follow".into()), username: Some(self.sim_user.clone()), ..Default::default() });
-                        }
-                        if Self::ghost(ui, "Compartilhar").clicked() {
-                            self.simulate(SimulateRequest { kind: Some("share".into()), username: Some(self.sim_user.clone()), ..Default::default() });
-                        }
-                        if Self::ghost(ui, "Inscrever-se").clicked() {
-                            self.simulate(SimulateRequest { kind: Some("subscribe".into()), username: Some(self.sim_user.clone()), sub_month: Some(1), ..Default::default() });
-                        }
-                        if Self::ghost(ui, "Entrar na live").clicked() {
-                            self.simulate(SimulateRequest { kind: Some("join".into()), username: Some(self.sim_user.clone()), ..Default::default() });
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("Curtidas").size(11.0).color(MUTED));
-                        ui.add(egui::TextEdit::singleline(&mut self.sim_likes).desired_width(70.0));
-                        if Self::ghost(ui, "Simular curtidas").clicked() {
-                            let count = self.sim_likes.trim().parse::<i64>().unwrap_or(1).max(1);
-                            self.simulate(SimulateRequest { kind: Some("like".into()), username: Some(self.sim_user.clone()), count: Some(count), ..Default::default() });
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("Online").size(11.0).color(MUTED));
-                        ui.add(egui::TextEdit::singleline(&mut self.sim_viewers).desired_width(70.0));
-                        ui.label(RichText::new("Total").size(11.0).color(MUTED));
-                        ui.add(egui::TextEdit::singleline(&mut self.sim_total_viewers).desired_width(70.0));
-                        if Self::ghost(ui, "Atualizar plateia").clicked() {
-                            let viewers = self.sim_viewers.trim().parse::<i64>().unwrap_or(0).max(0);
-                            let total = self.sim_total_viewers.trim().parse::<i64>().unwrap_or(viewers).max(viewers);
-                            self.simulate(SimulateRequest { kind: Some("viewer_count".into()), viewers: Some(viewers), total_viewers: Some(total), ..Default::default() });
-                        }
-                    });
-                });
-            });
+                },
+            );
             ui.add_space(gap);
-            ui.allocate_ui_with_layout(egui::vec2(right_w, 0.0), Layout::top_down(Align::Min), |ui| {
-                ui.set_width(right_w);
-                Self::card(ui, |ui| {
-                    self.feed_card(ui, "Log da simulação", "Eventos enviados e ações disparadas pelas regras.", true);
-                });
-            });
+            ui.allocate_ui_with_layout(
+                egui::vec2(right_w, 0.0),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.set_width(right_w);
+                    Self::card(ui, |ui| {
+                        self.feed_card(ui, "sim.log_title", "sim.log_desc", true);
+                    });
+                },
+            );
         });
     }
 
     // -----------------------------------------------------------------------
-    // Regras
+    // Rules
     // -----------------------------------------------------------------------
     fn rules(&mut self, ui: &mut egui::Ui) {
         let rules = self.state.rules();
-        Self::section_title(
-            ui,
-            "Regras de automação",
-            "Ative/desative ou exclua aqui. O editor completo (gatilhos, filtros, múltiplas ações) fica no painel web.",
-        );
+        let title = self.t("rules.heading");
+        let desc = self.t("studio.rules_desc");
+        Self::section_title(ui, &title, &desc);
         if rules.is_empty() {
-            ui.label(RichText::new("Nenhuma regra configurada.").color(MUTED));
+            ui.label(RichText::new(self.t("studio.no_rules")).color(MUTED));
             return;
         }
         let mut changed: Option<(String, bool)> = None;
@@ -988,51 +1177,63 @@ impl StudioApp {
                                 .color(if rule.enabled { TEXT } else { MUTED }),
                         );
                         let filter = if rule.filter.is_empty() {
-                            "qualquer".to_string()
+                            self.t("studio.rule_any")
                         } else {
-                            format!("filtro: {}", rule.filter)
+                            self.tf("studio.rule_filter", &[("value", rule.filter.clone())])
                         };
                         let extra = match rule.trigger.as_str() {
-                            "like" => format!("marco: {} curtidas", rule.min_quantity.max(1)),
-                            "gift" if rule.min_quantity > 1 => {
-                                format!("{filter} · mínimo {}", rule.min_quantity)
-                            }
+                            "like" => self.tf(
+                                "studio.rule_milestone",
+                                &[("n", rule.min_quantity.max(1).to_string())],
+                            ),
+                            "gift" if rule.min_quantity > 1 => self.tf(
+                                "studio.rule_min",
+                                &[
+                                    ("filter", filter.clone()),
+                                    ("n", rule.min_quantity.to_string()),
+                                ],
+                            ),
                             _ => filter,
                         };
+                        let trigger_label = self
+                            .t(&format!("rules.trigger.{}", rule.trigger))
+                            .to_lowercase();
                         ui.label(
-                            RichText::new(format!("{} · {extra}", rule.trigger))
+                            RichText::new(format!("{trigger_label} · {extra}"))
                                 .size(11.0)
                                 .color(DIM),
                         );
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.small_button("Excluir").clicked() {
+                        if ui.small_button(self.t("common.delete")).clicked() {
                             delete_id = Some(rule.id.clone());
                         }
                         if rule.cooldown_ms > 0 {
                             ui.label(
-                                RichText::new(format!("cooldown {} ms", rule.cooldown_ms))
-                                    .size(10.5)
-                                    .color(DIM),
+                                RichText::new(self.tf(
+                                    "rules.foot_cooldown",
+                                    &[("n", rule.cooldown_ms.to_string())],
+                                ))
+                                .size(10.5)
+                                .color(DIM),
                             );
                         }
                     });
                 });
                 ui.horizontal_wrapped(|ui| {
                     for action in &rule.actions {
+                        let action_label = self
+                            .t(&format!("rules.action.{}", action.action))
+                            .to_lowercase();
+                        let amount = if action.amount != 0 {
+                            format!(" ×{}", action.amount)
+                        } else {
+                            String::new()
+                        };
                         ui.label(
-                            RichText::new(format!(
-                                "{} {}{}",
-                                action.action,
-                                action.target,
-                                if action.amount != 0 {
-                                    format!(" ×{}", action.amount)
-                                } else {
-                                    String::new()
-                                }
-                            ))
-                            .size(11.0)
-                            .color(AMBER),
+                            RichText::new(format!("{action_label} {}{amount}", action.target))
+                                .size(11.0)
+                                .color(AMBER),
                         );
                     }
                 });
@@ -1042,28 +1243,31 @@ impl StudioApp {
         if let Some((id, enabled)) = changed {
             if let Some(rule) = rules.into_iter().find(|r| r.id == id) {
                 match self.state.update_rule(&id, Rule { enabled, ..rule }) {
-                    Ok(_) => self.notify(
-                        if enabled {
-                            "Regra ativada."
+                    Ok(_) => {
+                        let msg = if enabled {
+                            self.t("rules.enabled_toast")
                         } else {
-                            "Regra desativada."
-                        },
-                        false,
-                    ),
+                            self.t("rules.disabled_toast")
+                        };
+                        self.notify(msg, false);
+                    }
                     Err(err) => self.notify(err, true),
                 }
             }
         }
         if let Some(id) = delete_id {
             match self.state.delete_rule(&id) {
-                Ok(()) => self.notify("Regra excluída.", false),
+                Ok(()) => {
+                    let msg = self.t("rules.deleted_toast");
+                    self.notify(msg, false);
+                }
                 Err(err) => self.notify(err, true),
             }
         }
     }
 
     // -----------------------------------------------------------------------
-    // Música
+    // Music
     // -----------------------------------------------------------------------
     fn music(&mut self, ui: &mut egui::Ui) {
         let m = self.state.music().state();
@@ -1076,43 +1280,28 @@ impl StudioApp {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new("PLAYER LOCAL · RODIO")
+                        RichText::new(format!("{} · RODIO", self.t("studio.kicker")))
                             .size(10.0)
                             .strong()
                             .color(MINT),
                     );
-                    ui.label(
-                        RichText::new(
-                            track
-                                .map(|t| t.title.as_str())
-                                .unwrap_or("Nenhuma faixa selecionada"),
-                        )
-                        .size(22.0)
-                        .strong()
-                        .color(TEXT),
-                    );
-                    ui.label(
-                        RichText::new(
-                            track
-                                .map(|t| t.path.as_str())
-                                .unwrap_or("Adicione uma faixa na playlist para começar."),
-                        )
-                        .size(11.0)
-                        .color(MUTED),
-                    );
+                    let now_title = track
+                        .map(|item| item.title.clone())
+                        .unwrap_or_else(|| self.t("music.no_track"));
+                    let now_path = track
+                        .map(|item| item.path.clone())
+                        .unwrap_or_else(|| self.t("music.add_track_hint"));
+                    ui.label(RichText::new(now_title).size(22.0).strong().color(TEXT));
+                    ui.label(RichText::new(now_path).size(11.0).color(MUTED));
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if !m.audio_available {
-                        ui.label(
-                            RichText::new("Sem dispositivo de áudio")
-                                .size(11.0)
-                                .color(AMBER),
-                        );
+                    if m.audio_available {
+                        ui.label(RichText::new(self.t("music.ready")).size(11.0).color(MINT));
                     } else {
                         ui.label(
-                            RichText::new("Dispositivo de áudio pronto")
+                            RichText::new(self.t("music.no_device"))
                                 .size(11.0)
-                                .color(MINT),
+                                .color(AMBER),
                         );
                     }
                 });
@@ -1146,17 +1335,21 @@ impl StudioApp {
                 });
             });
             ui.horizontal(|ui| {
-                if Self::ghost(ui, "Anterior").clicked() {
+                if Self::ghost(ui, &self.t("music.prev")).clicked() {
                     self.music_cmd("prev", None);
                 }
-                let label = if playing { "Pausar" } else { "Tocar" };
-                if Self::accent(ui, label, PINK, Color32::WHITE).clicked() {
+                let label = if playing {
+                    self.t("music.pause")
+                } else {
+                    self.t("music.play")
+                };
+                if Self::accent(ui, &label, PINK, Color32::WHITE).clicked() {
                     self.music_cmd("toggle", None);
                 }
-                if Self::ghost(ui, "Próxima").clicked() {
+                if Self::ghost(ui, &self.t("music.next")).clicked() {
                     self.music_cmd("next", None);
                 }
-                if Self::ghost(ui, "Parar").clicked() {
+                if Self::ghost(ui, &self.t("music.stop")).clicked() {
                     self.music_cmd("stop", None);
                 }
                 ui.add_space(8.0);
@@ -1168,12 +1361,15 @@ impl StudioApp {
                     self.state.music().set_volume(vol);
                 }
                 ui.label(
-                    RichText::new(format!("Volume {:.0}%", m.volume * 100.0))
-                        .size(11.0)
-                        .color(MUTED),
+                    RichText::new(
+                        self.tf("music.volume", &[("n", format!("{:.0}", m.volume * 100.0))]),
+                    )
+                    .size(11.0)
+                    .color(MUTED),
                 );
                 let mut enabled = m.enabled;
-                if ui.checkbox(&mut enabled, "Player ativo").changed() {
+                let enabled_label = self.t("music.player_enabled");
+                if ui.checkbox(&mut enabled, enabled_label).changed() {
                     self.state.music().set_enabled(enabled);
                 }
             });
@@ -1183,33 +1379,37 @@ impl StudioApp {
         });
         ui.add_space(10.0);
         Self::card(ui, |ui| {
-            Self::section_title(
-                ui,
-                "Adicionar faixas",
-                "MP3, WAV, FLAC ou OGG (até 200 MB via painel web).",
-            );
+            let add_title = self.t("music.adding");
+            let add_desc = self.t("studio.music_formats");
+            Self::section_title(ui, &add_title, &add_desc);
             ui.horizontal(|ui| {
-                if Self::accent(ui, "Escolher arquivo…", MINT, DARK_TEXT).clicked() {
+                if Self::accent(ui, &self.t("studio.choose_file"), MINT, DARK_TEXT).clicked() {
+                    let filter_label = self.t("studio.audio_filter");
                     if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Áudio", &["mp3", "wav", "flac", "ogg"])
+                        .add_filter(&filter_label, &["mp3", "wav", "flac", "ogg"])
                         .pick_file()
                     {
                         match self.state.music().add_track(&path, None, "local") {
-                            Ok(_) => self.notify("Faixa adicionada à playlist.", false),
+                            Ok(_) => {
+                                let msg = self.t("music.added");
+                                self.notify(msg, false);
+                            }
                             Err(err) => self.notify(err, true),
                         }
                     }
                 }
                 let w = (ui.available_width() - 100.0).max(120.0);
+                let path_hint = self.t("studio.music_path_hint");
                 ui.add(
                     egui::TextEdit::singleline(&mut self.music_path)
-                        .hint_text("ou caminho local: C:\\Músicas\\faixa.mp3")
+                        .hint_text(path_hint)
                         .desired_width(w),
                 );
-                if Self::ghost(ui, "Adicionar").clicked() {
+                if Self::ghost(ui, &self.t("music.add")).clicked() {
                     let path = self.music_path.trim().to_string();
                     if path.is_empty() {
-                        self.notify("Informe o caminho de um arquivo de áudio.", true);
+                        let msg = self.t("music.need_path");
+                        self.notify(msg, true);
                     } else {
                         match self
                             .state
@@ -1218,7 +1418,8 @@ impl StudioApp {
                         {
                             Ok(_) => {
                                 self.music_path.clear();
-                                self.notify("Faixa adicionada à playlist.", false);
+                                let msg = self.t("music.added");
+                                self.notify(msg, false);
                             }
                             Err(err) => self.notify(err, true),
                         }
@@ -1226,40 +1427,46 @@ impl StudioApp {
                 }
             });
             ui.add_space(4.0);
-            ui.label(RichText::new("Visível para o streamer, invisível no TikTok: o áudio toca na saída do seu computador e nada é enviado à live. Mantenha esta janela fora da captura do OBS.").size(11.0).color(DIM));
+            ui.label(
+                RichText::new(self.t("studio.music_invisible"))
+                    .size(11.0)
+                    .color(DIM),
+            );
         });
         ui.add_space(10.0);
         Self::card(ui, |ui| {
-            Self::section_title(
-                ui,
-                "Playlist",
-                "A reprodução avança automaticamente para a próxima faixa.",
-            );
+            let pl_title = self.t("music.playlist");
+            let pl_desc = self.t("music.playlist_desc");
+            Self::section_title(ui, &pl_title, &pl_desc);
             if list.is_empty() {
-                ui.label(RichText::new("Playlist vazia.").size(12.0).color(MUTED));
+                ui.label(
+                    RichText::new(self.t("studio.music_empty"))
+                        .size(12.0)
+                        .color(MUTED),
+                );
                 return;
             }
             let mut remove_id: Option<String> = None;
             let mut play_index: Option<usize> = None;
-            for (i, t) in list.iter().enumerate() {
+            for (i, item) in list.iter().enumerate() {
                 let is_current = idx == Some(i);
                 ui.horizontal(|ui| {
-                    let marker = if is_current && playing { "▶" } else { " " };
+                    let marker = if is_current && playing { "> " } else { "  " };
                     ui.label(
-                        RichText::new(format!("{marker} {:02}", i + 1))
+                        RichText::new(format!("{marker}{:02}", i + 1))
                             .monospace()
                             .size(11.0)
                             .color(if is_current { PINK } else { DIM }),
                     );
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(&t.title).size(12.5).strong().color(TEXT));
-                        ui.label(RichText::new(&t.path).monospace().size(10.0).color(DIM));
+                        ui.label(RichText::new(&item.title).size(12.5).strong().color(TEXT));
+                        ui.label(RichText::new(&item.path).monospace().size(10.0).color(DIM));
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.small_button("Remover").clicked() {
-                            remove_id = Some(t.id.clone());
+                        if ui.small_button(self.t("studio.remove")).clicked() {
+                            remove_id = Some(item.id.clone());
                         }
-                        if ui.small_button("Tocar").clicked() {
+                        if ui.small_button(self.t("music.play")).clicked() {
                             play_index = Some(i);
                         }
                     });
@@ -1271,7 +1478,10 @@ impl StudioApp {
             }
             if let Some(id) = remove_id {
                 match self.state.music().remove_track(&id) {
-                    Ok(_) => self.notify("Faixa removida.", false),
+                    Ok(_) => {
+                        let msg = self.t("music.removed");
+                        self.notify(msg, false);
+                    }
                     Err(err) => self.notify(err, true),
                 }
             }
@@ -1285,7 +1495,7 @@ impl StudioApp {
     }
 
     // -----------------------------------------------------------------------
-    // Configurações
+    // Settings
     // -----------------------------------------------------------------------
     fn settings(&mut self, ui: &mut egui::Ui, status: &crate::model::StatusResponse) {
         let gap = 12.0;
@@ -1293,74 +1503,202 @@ impl StudioApp {
         let left_w = ((width - gap) * 0.58).max(420.0);
         let right_w = (width - gap - left_w).max(280.0);
         ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(egui::vec2(left_w, 0.0), Layout::top_down(Align::Min), |ui| {
-                ui.set_width(left_w);
-                Self::card(ui, |ui| {
-                    Self::section_title(ui, "Configurações gerais", "Salvas em opentik-data/config.json e aplicadas na próxima conexão.");
-                    ui.label(RichText::new("URL do assinante TikTok (opcional)").size(11.5).color(MUTED));
-                    Self::text_edit(ui, &mut self.cfg_signer, "https://seu-assinante.local/webcast/fetch");
-                    ui.label(RichText::new("Devolve { \"ws_url\": \"wss://...\", \"cookies\": \"...\" }. Sem assinante, o OpenTik tenta o handshake direto do Webcast.").size(10.5).color(DIM));
-                    ui.add_space(6.0);
-                    ui.label(RichText::new("User-Agent do TikTok").size(11.5).color(MUTED));
-                    Self::text_edit(ui, &mut self.cfg_ua, "Mozilla/5.0 ...");
-                    ui.add_space(8.0);
-                    ui.label(RichText::new("Auto-conexão ao iniciar").size(11.5).color(MUTED));
-                    ui.horizontal(|ui| {
-                        for (id, label) in [("", "Desativada"), ("tiktok", "TikTok"), ("relay", "Relay"), ("simulator", "Simulador")] {
-                            if ui.selectable_label(self.cfg_auto_provider == id, label).clicked() {
-                                self.cfg_auto_provider = id.to_string();
-                            }
-                        }
-                    });
-                    ui.label(RichText::new("Canal da auto-conexão").size(11.5).color(MUTED));
-                    Self::text_edit(ui, &mut self.cfg_auto_channel, "@seucanal ou ws://...");
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        if Self::accent(ui, "Salvar configurações", PINK, Color32::WHITE).clicked() {
-                            let cfg = Config {
-                                tiktok_signer_url: self.cfg_signer.trim().to_string(),
-                                tiktok_user_agent: self.cfg_ua.trim().to_string(),
-                                auto_connect_provider: self.cfg_auto_provider.trim().to_string(),
-                                auto_connect_channel: self.cfg_auto_channel.trim().to_string(),
-                            };
-                            match self.state.update_config(cfg) {
-                                Ok(saved) => {
-                                    self.cfg_signer = saved.tiktok_signer_url;
-                                    self.cfg_ua = saved.tiktok_user_agent;
-                                    self.cfg_auto_provider = saved.auto_connect_provider;
-                                    self.cfg_auto_channel = saved.auto_connect_channel;
-                                    self.cfg_msg = Some(("Configurações salvas.".to_string(), false));
+            ui.allocate_ui_with_layout(
+                egui::vec2(left_w, 0.0),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.set_width(left_w);
+                    Self::card(ui, |ui| {
+                        let t1 = self.t("studio.settings_title");
+                        let t2 = self.t("studio.settings_desc");
+                        Self::section_title(ui, &t1, &t2);
+
+                        let brand_title = self.t("studio.branding_title");
+                        ui.label(RichText::new(brand_title).size(12.5).strong().color(TEXT));
+                        ui.label(
+                            RichText::new(self.t("studio.branding_desc"))
+                                .size(10.5)
+                                .color(DIM),
+                        );
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(self.t("studio.language"))
+                                .size(11.5)
+                                .color(MUTED),
+                        );
+                        let locales = self.state.i18n().available();
+                        ui.horizontal_wrapped(|ui| {
+                            for loc in &locales {
+                                if ui
+                                    .selectable_label(
+                                        self.cfg_language == loc.code,
+                                        loc.label.as_str(),
+                                    )
+                                    .clicked()
+                                {
+                                    self.cfg_language = loc.code.clone();
                                 }
-                                Err(err) => self.cfg_msg = Some((err, true)),
                             }
-                        }
-                        if let Some((msg, err)) = &self.cfg_msg {
-                            ui.label(RichText::new(msg).size(11.5).color(if *err { RED } else { MINT }));
+                        });
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(self.t("studio.brand_name"))
+                                .size(11.5)
+                                .color(MUTED),
+                        );
+                        Self::text_edit(ui, &mut self.cfg_brand_name, "OpenTik");
+                        ui.label(
+                            RichText::new(self.t("studio.brand_tagline"))
+                                .size(11.5)
+                                .color(MUTED),
+                        );
+                        Self::text_edit(ui, &mut self.cfg_brand_tagline, "Live Interaction Engine");
+                        ui.add_space(8.0);
+                        ui.separator();
+                        ui.add_space(8.0);
+
+                        ui.label(
+                            RichText::new(self.t("studio.tiktok_title"))
+                                .size(12.5)
+                                .strong()
+                                .color(TEXT),
+                        );
+                        ui.label(
+                            RichText::new(self.t("settings.signer"))
+                                .size(11.5)
+                                .color(MUTED),
+                        );
+                        let signer_hint = self.t("studio.signer_placeholder");
+                        Self::text_edit(ui, &mut self.cfg_signer, &signer_hint);
+                        ui.label(
+                            RichText::new(self.t("studio.signer_hint"))
+                                .size(10.5)
+                                .color(DIM),
+                        );
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(self.t("settings.ua")).size(11.5).color(MUTED));
+                        let ua_hint = self.t("studio.ua_placeholder");
+                        Self::text_edit(ui, &mut self.cfg_ua, &ua_hint);
+                        ui.add_space(8.0);
+                        ui.label(
+                            RichText::new(self.t("settings.auto_provider"))
+                                .size(11.5)
+                                .color(MUTED),
+                        );
+                        ui.horizontal(|ui| {
+                            let auto_label = self.t("settings.auto_disabled");
+                            if ui
+                                .selectable_label(
+                                    self.cfg_auto_provider.is_empty(),
+                                    auto_label.as_str(),
+                                )
+                                .clicked()
+                            {
+                                self.cfg_auto_provider.clear();
+                            }
+                            for id in ["tiktok", "relay", "simulator"] {
+                                let label = self.t(&format!("provider.{id}.label"));
+                                if ui
+                                    .selectable_label(self.cfg_auto_provider == id, label.as_str())
+                                    .clicked()
+                                {
+                                    self.cfg_auto_provider = id.to_string();
+                                }
+                            }
+                        });
+                        ui.label(
+                            RichText::new(self.t("settings.auto_channel"))
+                                .size(11.5)
+                                .color(MUTED),
+                        );
+                        let auto_hint = self.t("studio.auto_channel_placeholder");
+                        Self::text_edit(ui, &mut self.cfg_auto_channel, &auto_hint);
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if Self::accent(
+                                ui,
+                                &self.t("settings.save_config"),
+                                PINK,
+                                Color32::WHITE,
+                            )
+                            .clicked()
+                            {
+                                let cfg = Config {
+                                    language: self.cfg_language.trim().to_string(),
+                                    brand_name: self.cfg_brand_name.trim().to_string(),
+                                    brand_tagline: self.cfg_brand_tagline.trim().to_string(),
+                                    tiktok_signer_url: self.cfg_signer.trim().to_string(),
+                                    tiktok_user_agent: self.cfg_ua.trim().to_string(),
+                                    auto_connect_provider: self
+                                        .cfg_auto_provider
+                                        .trim()
+                                        .to_string(),
+                                    auto_connect_channel: self.cfg_auto_channel.trim().to_string(),
+                                };
+                                match self.state.update_config(cfg) {
+                                    Ok(saved) => {
+                                        self.cfg_language = saved.language.clone();
+                                        self.cfg_brand_name = saved.brand_name;
+                                        self.cfg_brand_tagline = saved.brand_tagline;
+                                        self.cfg_signer = saved.tiktok_signer_url;
+                                        self.cfg_ua = saved.tiktok_user_agent;
+                                        self.cfg_auto_provider = saved.auto_connect_provider;
+                                        self.cfg_auto_channel = saved.auto_connect_channel;
+                                        self.refresh_locale();
+                                        let msg = self.t("studio.saved");
+                                        self.cfg_msg = Some((msg, false));
+                                    }
+                                    Err(err) => self.cfg_msg = Some((err, true)),
+                                }
+                            }
+                            if let Some((msg, err)) = &self.cfg_msg {
+                                ui.label(RichText::new(msg).size(11.5).color(if *err {
+                                    RED
+                                } else {
+                                    MINT
+                                }));
+                            }
+                        });
+                    });
+                    ui.add_space(gap);
+                    Self::card(ui, |ui| {
+                        let about_title = self.t("studio.about_title");
+                        let about_desc = self.t("studio.about_desc");
+                        Self::section_title(ui, &about_title, &about_desc);
+                        for key in [
+                            "studio.about_web",
+                            "studio.about_music",
+                            "studio.about_security",
+                        ] {
+                            ui.label(RichText::new(self.t(key)).size(11.5).color(MUTED));
+                            ui.add_space(4.0);
                         }
                     });
-                });
-                ui.add_space(gap);
-                Self::card(ui, |ui| {
-                    Self::section_title(ui, "Sobre o Studio nativo", "Esta janela é opcional e roda em Rust puro (eframe + rodio), sem Electron e sem navegador.");
-                    ui.label(RichText::new("• O painel web completo fica em opentik-data/../ (URL abaixo) com editor de regras, uploads de música e ranking de espectadores.").size(11.5).color(MUTED));
-                    ui.label(RichText::new("• O player de música usa a saída de áudio padrão do computador. Para OBS, mantenha esta janela fora da captura e use headphones ou dispositivo separado.").size(11.5).color(MUTED));
-                    ui.label(RichText::new("• A API local escuta em 127.0.0.1 por padrão, sem autenticação. Não exponha a porta na internet.").size(11.5).color(MUTED));
-                });
-            });
+                },
+            );
             ui.add_space(gap);
-            ui.allocate_ui_with_layout(egui::vec2(right_w, 0.0), Layout::top_down(Align::Min), |ui| {
-                ui.set_width(right_w);
-                Self::card(ui, |ui| self.api_card(ui, status));
-                ui.add_space(gap);
-                Self::card(ui, |ui| {
-                    Self::section_title(ui, "Conectar ao TikTok LIVE", "O protocolo Webcast não é público e muda com o tempo.");
-                    ui.label(RichText::new("1. Teste primeiro no simulador: nenhuma credencial é necessária.").size(11.5).color(MUTED));
-                    ui.add_space(4.0);
-                    ui.label(RichText::new("2. Para uma live real, informe a URL de um assinante compatível (ws_url + cookies) ou use o provedor Relay WS.").size(11.5).color(MUTED));
-                    ui.add_space(4.0);
-                    ui.label(RichText::new("3. No Dashboard, informe @seucanal (ou o link da live) e clique em Conectar.").size(11.5).color(MUTED));
-                });
-            });
+            ui.allocate_ui_with_layout(
+                egui::vec2(right_w, 0.0),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.set_width(right_w);
+                    Self::card(ui, |ui| self.api_card(ui, status));
+                    ui.add_space(gap);
+                    Self::card(ui, |ui| {
+                        let tk_title = self.t("studio.tiktok_title");
+                        let tk_desc = self.t("studio.tiktok_desc");
+                        Self::section_title(ui, &tk_title, &tk_desc);
+                        for key in [
+                            "studio.tiktok_step1",
+                            "studio.tiktok_step2",
+                            "studio.tiktok_step3",
+                        ] {
+                            ui.label(RichText::new(self.t(key)).size(11.5).color(MUTED));
+                            ui.add_space(4.0);
+                        }
+                    });
+                },
+            );
         });
     }
 }

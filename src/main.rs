@@ -1,4 +1,4 @@
-//! Binário do OpenTik: servidor local + painel web embutido (e estúdio nativo opcional).
+//! OpenTik binary: local server + embedded web panel (and optional native studio).
 
 use opentik::{api, state::AppState};
 use std::path::PathBuf;
@@ -12,21 +12,21 @@ struct Args {
 }
 
 fn usage() -> &'static str {
-    "OpenTik — motor de interação entre lives e jogos
+    "OpenTik — real-time interaction engine between live streams and games
 
-USO:
+USAGE:
     opentik [--host 127.0.0.1] [--port 21213] [--data-dir ./opentik-data] [--headless] [--studio]
 
-OPÇÕES:
-    --host <addr>       Endereço de escuta (padrão: 127.0.0.1; use 0.0.0.0 só em rede confiável)
-    --port <porta>      Porta da API/painel (padrão: 21213; 0 escolhe uma porta livre)
-    --data-dir <pasta>  Pasta de configurações, regras, playlist e uploads (padrão: ./opentik-data)
-    --headless          Não abre janela nativa (o painel web continua disponível)
-    --studio            Abre o estúdio nativo em Rust (requer build com --features desktop)
-    --version           Mostra a versão
-    -h, --help          Mostra esta ajuda
+OPTIONS:
+    --host <addr>       Bind address (default: 127.0.0.1; use 0.0.0.0 only on trusted networks)
+    --port <port>       API/panel port (default: 21213; 0 picks a free port)
+    --data-dir <dir>    Settings, rules, playlist and uploads folder (default: ./opentik-data)
+    --headless          Do not open a native window (the web panel stays available)
+    --studio            Open the native Rust studio (requires a build with --features desktop)
+    --version           Print the version
+    -h, --help          Show this help
 
-SEM --studio: inicia o servidor e o painel web em http://127.0.0.1:21213
+WITHOUT --studio: starts the server and web panel at http://127.0.0.1:21213
 "
 }
 
@@ -44,15 +44,15 @@ fn parse_args() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
-            "--host" => args.host = it.next().ok_or("--host exige um valor")?,
+            "--host" => args.host = it.next().ok_or("--host requires a value")?,
             "--port" => {
-                let value = it.next().ok_or("--port exige um valor")?;
+                let value = it.next().ok_or("--port requires a value")?;
                 args.port = value
                     .parse::<u16>()
-                    .map_err(|_| format!("Porta inválida: '{value}'"))?;
+                    .map_err(|_| format!("Invalid port: '{value}'"))?;
             }
             "--data-dir" => {
-                let value = it.next().ok_or("--data-dir exige um valor")?;
+                let value = it.next().ok_or("--data-dir requires a value")?;
                 args.data_dir = PathBuf::from(value);
             }
             "--headless" => args.headless = true,
@@ -67,7 +67,7 @@ fn parse_args() -> Result<Args, String> {
             }
             other => {
                 return Err(format!(
-                    "Argumento desconhecido: '{other}'. Use --help para ver as opções."
+                    "Unknown argument: '{other}'. Use --help to see the available options."
                 ))
             }
         }
@@ -88,7 +88,7 @@ fn main() {
     let args = match parse_args() {
         Ok(a) => a,
         Err(err) => {
-            eprintln!("Erro: {err}");
+            eprintln!("Error: {err}");
             std::process::exit(2);
         }
     };
@@ -109,20 +109,20 @@ fn main() {
                 {
                     Ok(rt) => rt,
                     Err(err) => {
-                        eprintln!("Falha ao criar runtime Tokio: {err}");
+                        eprintln!("Failed to create the Tokio runtime: {err}");
                         return;
                     }
                 };
                 rt.block_on(async move {
                     if let Err(err) = api::serve(server_state, &host, port).await {
-                        eprintln!("Erro no servidor: {err}");
+                        eprintln!("Server error: {err}");
                     }
                 });
             })
-            .expect("falha ao iniciar thread do servidor");
+            .expect("failed to start the server thread");
 
         if let Err(err) = opentik::studio::run(state) {
-            eprintln!("Falha ao abrir o estúdio nativo: {err}");
+            eprintln!("Failed to open the native studio: {err}");
             std::process::exit(1);
         }
         return;
@@ -131,7 +131,7 @@ fn main() {
     #[cfg(not(feature = "desktop"))]
     if args.studio {
         eprintln!(
-            "Este binário foi compilado sem o estúdio nativo.\nRecompile com: cargo run --release --features desktop -- --studio"
+            "This binary was built without the native studio.\nRebuild with: cargo run --release --features desktop -- --studio"
         );
         std::process::exit(2);
     }
@@ -144,12 +144,12 @@ fn main() {
     {
         Ok(rt) => rt,
         Err(err) => {
-            eprintln!("Falha ao criar runtime Tokio: {err}");
+            eprintln!("Failed to create the Tokio runtime: {err}");
             std::process::exit(1);
         }
     };
     if let Err(err) = rt.block_on(api::serve(state, &args.host, args.port)) {
-        eprintln!("Erro: {err}");
+        eprintln!("Error: {err}");
         std::process::exit(1);
     }
 }

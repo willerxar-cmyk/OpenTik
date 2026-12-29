@@ -82,9 +82,43 @@ async fn favicon() -> Response {
     asset_response("image/svg+xml", FAVICON_SVG)
 }
 
+/// CSS opcional do usuário em `opentik-data/custom.css` (carregado depois do tema padrão).
+async fn custom_css(State(state): State<AppState>) -> Response {
+    match state.i18n().read_custom_css() {
+        Some(css) => (
+            [
+                (header::CONTENT_TYPE, "text/css; charset=utf-8"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            css,
+        )
+            .into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn list_locales(State(state): State<AppState>) -> Json<Value> {
+    Json(json!({
+        "default": crate::i18n::DEFAULT_LANGUAGE,
+        "languages": state.i18n().available(),
+    }))
+}
+
+async fn get_locale(
+    State(state): State<AppState>,
+    AxPath(lang): AxPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    if !crate::i18n::I18n::valid_code(&lang) {
+        return Err(ApiError::bad_request("Invalid locale code."));
+    }
+    let locale = state.i18n().merged(&lang);
+    // Idioma desconhecido cai para o inglês (mesmo mapa base).
+    Ok(Json(json!(locale)))
+}
+
 async fn fallback(uri: Uri) -> Response {
     if uri.path().starts_with("/api/") || uri.path() == "/ws" {
-        return ApiError::not_found("Rota não encontrada.").into_response();
+        return ApiError::not_found("Route not found.").into_response();
     }
     index().await.into_response()
 }
@@ -96,7 +130,7 @@ async fn fallback(uri: Uri) -> Response {
 async fn health(State(state): State<AppState>) -> Json<Value> {
     Json(json!({
         "status": "ok",
-        "name": APP_NAME,
+        "name": state.brand_name(),
         "version": VERSION,
         "uptime_ms": state.server_info().uptime_ms,
     }))
@@ -181,7 +215,7 @@ async fn update_rule(
     Json(rule): Json<Rule>,
 ) -> Result<Json<Rule>, ApiError> {
     state.update_rule(&id, rule).map(Json).map_err(|e| {
-        if e.contains("não encontrada") {
+        if e.contains("not found") {
             ApiError::not_found(e)
         } else {
             ApiError::bad_request(e)
@@ -263,7 +297,7 @@ async fn music_volume(
     Json(req): Json<VolumeRequest>,
 ) -> Result<Json<MusicState>, ApiError> {
     if !(0.0..=1.0).contains(&req.volume) || req.volume.is_nan() {
-        return Err(ApiError::bad_request("volume deve estar entre 0.0 e 1.0."));
+        return Err(ApiError::bad_request("volume must be between 0.0 and 1.0."));
     }
     Ok(Json(state.music().set_volume(req.volume)))
 }
@@ -280,9 +314,7 @@ async fn add_music_track(
     Json(req): Json<AddTrackRequest>,
 ) -> Result<Json<MusicState>, ApiError> {
     if req.path.trim().is_empty() {
-        return Err(ApiError::bad_request(
-            "Informe o caminho do arquivo de áudio.",
-        ));
+        return Err(ApiError::bad_request("Provide the audio file path."));
     }
     state
         .music()
@@ -298,7 +330,7 @@ async fn upload_music(
     while let Some(field) = multipart
         .next_field()
         .await
-        .map_err(|e| ApiError::bad_request(format!("Upload inválido: {e}")))?
+        .map_err(|e| ApiError::bad_request(format!("Invalid upload: {e}")))?
     {
         let Some(file_name) = field.file_name().map(str::to_string) else {
             continue;
@@ -309,7 +341,7 @@ async fn upload_music(
         let bytes = field
             .bytes()
             .await
-            .map_err(|e| ApiError::bad_request(format!("Falha ao ler o arquivo: {e}")))?;
+            .map_err(|e| ApiError::bad_request(format!("Failed to read the file: {e}")))?;
         let state_music = state
             .music()
             .import_upload(&file_name, &bytes)
@@ -317,7 +349,7 @@ async fn upload_music(
         return Ok(Json(state_music));
     }
     Err(ApiError::bad_request(
-        "Envie um arquivo de áudio no campo 'file'.",
+        "Send an audio file in the 'file' field.",
     ))
 }
 
@@ -458,7 +490,7 @@ fn ws_reply(tx: &mpsc::UnboundedSender<WsMessage>, command: &str, ok: bool, erro
 
 fn handle_client_text(state: &AppState, text: &str, tx: &mpsc::UnboundedSender<WsMessage>) {
     let Ok(cmd) = serde_json::from_str::<WsCommand>(text) else {
-        ws_reply(tx, "unknown", false, Some("JSON inválido.".to_string()));
+        ws_reply(tx, "unknown", false, Some("Invalid JSON.".to_string()));
         return;
     };
 
@@ -482,7 +514,7 @@ fn handle_client_text(state: &AppState, text: &str, tx: &mpsc::UnboundedSender<W
                 tx,
                 "simulate",
                 false,
-                Some(format!("Payload inválido: {err}")),
+                Some(format!("Invalid payload: {err}")),
             ),
         },
         "connect" => match serde_json::from_value::<ConnectRequest>(cmd.data) {
@@ -494,7 +526,7 @@ fn handle_client_text(state: &AppState, text: &str, tx: &mpsc::UnboundedSender<W
                 tx,
                 "connect",
                 false,
-                Some(format!("Payload inválido: {err}")),
+                Some(format!("Invalid payload: {err}")),
             ),
         },
         "disconnect" => {
@@ -519,10 +551,13 @@ pub fn router(state: AppState) -> Router {
         .route("/", get(index))
         .route("/index.html", get(index))
         .route("/styles.css", get(styles))
+        .route("/custom.css", get(custom_css))
         .route("/app.js", get(app_js))
         .route("/favicon.svg", get(favicon))
         .route("/ws", get(ws_handler))
         .route("/api/v1/health", get(health))
+        .route("/api/v1/i18n", get(list_locales))
+        .route("/api/v1/i18n/{lang}", get(get_locale))
         .route("/api/v1/status", get(status))
         .route("/api/v1/connect", post(connect))
         .route("/api/v1/disconnect", post(disconnect))
@@ -552,10 +587,10 @@ pub async fn serve(state: AppState, host: &str, port: u16) -> Result<(), String>
     let addr = format!("{host}:{port}");
     let listener = tokio::net::TcpListener::bind(&addr)
         .await
-        .map_err(|e| format!("Não foi possível escutar em {addr}: {e}"))?;
+        .map_err(|e| format!("Could not listen on {addr}: {e}"))?;
     let local = listener
         .local_addr()
-        .map_err(|e| format!("Endereço local inválido: {e}"))?;
+        .map_err(|e| format!("Invalid local address: {e}"))?;
     state.set_bound_port(local.port());
 
     let display_host = if host == "0.0.0.0" || host == "::" {
@@ -564,7 +599,7 @@ pub async fn serve(state: AppState, host: &str, port: u16) -> Result<(), String>
         host
     };
     tracing::info!("{APP_NAME} {VERSION}");
-    tracing::info!("Painel:    http://{display_host}:{}", local.port());
+    tracing::info!("Panel:     http://{display_host}:{}", local.port());
     tracing::info!("API REST:  http://{display_host}:{}/api/v1", local.port());
     tracing::info!("WebSocket: ws://{display_host}:{}/ws", local.port());
     tracing::info!(
@@ -576,5 +611,5 @@ pub async fn serve(state: AppState, host: &str, port: u16) -> Result<(), String>
 
     axum::serve(listener, router(state))
         .await
-        .map_err(|e| format!("Erro no servidor: {e}"))
+        .map_err(|e| format!("Server error: {e}"))
 }

@@ -1,0 +1,22 @@
+{
+  "_meta": { "code": "es", "label": "Español", "dir": "ltr" },
+  "nav": {
+    "dashboard": "Panel",
+    "events": "Eventos",
+    "rules": "Reglas",
+    "simulator": "Simulador",
+    "gifts": "Regalos",
+    "viewers": "Espectadores",
+    "music": "Música",
+    "settings": "Ajustes"
+  },
+  "conn": {
+    "title": "Conecta tu directo",
+    "connect": "Conectar",
+    "disconnect": "Desconectar"
+  },
+  "settings": {
+    "save_config": "Guardar ajustes",
+    "saved_toast": "Ajustes guardados."
+  }
+}

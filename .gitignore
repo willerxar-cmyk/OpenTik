@@ -15,3 +15,5 @@ Thumbs.db
 **/obj/
 **/bin/
 **/.godot/
+
+/dist/

@@ -6,6 +6,7 @@
 //! nativa em egui.
 
 pub mod api;
+pub mod i18n;
 pub mod model;
 pub mod music;
 pub mod providers;

@@ -1,19 +1,21 @@
 # OpenTik LiveBridge — Godot 4
 
-Addon que conecta qualquer projeto Godot 4 ao servidor local OpenTik em tempo real via WebSocket.
+**Languages:** English · [Português (Brasil)](README.pt-BR.md)
 
-## Instalação
+Addon that connects any Godot 4 project to the local OpenTik server in real time over WebSocket.
 
-1. Copie a pasta `opentik/` para `res://addons/opentik/` no seu projeto.
-2. Ative **OpenTik LiveBridge** em **Project → Project Settings → Plugins**.
-   - Isso registra o autoload global **`OpenTik`** (`res://addons/opentik/livebridge.gd`).
-   - Se preferir configurar à mão: **Project Settings → Globals → Autoload**, caminho `res://addons/opentik/livebridge.gd`, nome `OpenTik`.
-3. Rode o servidor OpenTik na raiz do repositório: `cargo run`.
-4. Execute seu jogo: o autoload conecta em `ws://127.0.0.1:21213/ws` e reconecta sozinho.
+## Installation
 
-Requer Godot 4.x (WebSocketPeer nativo). O projeto de exemplo em `examples/godot` já vem com o addon copiado.
+1. Copy the `opentik/` folder to `res://addons/opentik/` in your project.
+2. Enable **OpenTik LiveBridge** in **Project → Project Settings → Plugins**.
+   - This registers the global autoload **`OpenTik`** (`res://addons/opentik/livebridge.gd`).
+   - If you prefer to configure it manually: **Project Settings → Globals → Autoload**, path `res://addons/opentik/livebridge.gd`, name `OpenTik`.
+3. Run the OpenTik server at the repository root: `cargo run`.
+4. Run your game: the autoload connects to `ws://127.0.0.1:21213/ws` and reconnects on its own.
 
-## Uso por signals
+Requires Godot 4.x (native WebSocketPeer). The example project in `examples/godot` already ships with the addon copied in.
+
+## Usage via signals
 
 ```gdscript
 extends Node3D
@@ -23,7 +25,7 @@ func _ready() -> void:
     OpenTik.chat_received.connect(_on_chat)
     OpenTik.follow_received.connect(_on_follow)
     OpenTik.action_received.connect(_on_action)
-    OpenTik.connect_channel("tiktok", "@daybelow_live") # ou "simulator", "simulator"
+    OpenTik.connect_channel("tiktok", "@daybelow_live") # or "simulator", "simulator"
 
 func _on_gift(event: Dictionary) -> void:
     if event.get("gift_name", "") == "Rose" and event.get("combo_completed", false):
@@ -45,44 +47,44 @@ func _on_action(event: Dictionary) -> void:
                 cast_fireball()
 ```
 
-### Propriedades do autoload
+### Autoload properties
 
-| Propriedade | Padrão | Descrição |
+| Property | Default | Description |
 | --- | --- | --- |
-| `server_url` | `ws://127.0.0.1:21213/ws` | WebSocket local do OpenTik. |
-| `auto_reconnect` | `true` | Reconecta quando o servidor cai/reinicia. |
-| `reconnect_interval` | `2.0` | Intervalo entre tentativas (segundos). |
-| `log_events` | `false` | Imprime eventos recebidos no console. |
+| `server_url` | `ws://127.0.0.1:21213/ws` | Local OpenTik WebSocket. |
+| `auto_reconnect` | `true` | Reconnects when the server stops/restarts. |
+| `reconnect_interval` | `2.0` | Interval between attempts (seconds). |
+| `log_events` | `false` | Prints received events to the console. |
 
-### Métodos
+### Methods
 
-- `connect_channel(provider, channel, room_id = "")` — `provider`: `"tiktok"`, `"simulator"` ou `"relay"`.
+- `connect_channel(provider, channel, room_id = "")` — `provider`: `"tiktok"`, `"simulator"` or `"relay"`.
 - `disconnect_channel()`
-- `simulate(event: Dictionary) -> bool` — envia evento de teste ao servidor.
+- `simulate(event: Dictionary) -> bool` — sends a test event to the server.
 - `send_command(command: String, data: Dictionary = {}) -> bool`
 - `is_server_connected() -> bool`
-- `get_connection() -> Dictionary` — estado da sessão (`state`, `provider`, `channel`, `room_id`...).
+- `get_connection() -> Dictionary` — session state (`state`, `provider`, `channel`, `room_id`...).
 
 ### Signals
 
 `bridge_connected`, `bridge_disconnected`, `connection_status_changed(connection)`, `event_received(event)`, `gift_received(event)`, `chat_received(event)`, `like_received(event)`, `follow_received(event)`, `share_received(event)`, `subscribe_received(event)`, `join_received(event)`, `viewer_count_received(event)`, `action_received(event)`, `system_received(event)`, `rules_updated(rules)`, `music_updated(music)`, `server_error(message)`.
 
-## Nós sem código
+## No-code nodes
 
-| Script | `class_name` | Uso |
+| Script | `class_name` | Usage |
 | --- | --- | --- |
-| `triggers/gift_trigger.gd` | `OpenTikGiftTrigger` | Dispara `triggered(event)` para presentes (nome com `|`, quantidade mínima, só combo completo, filtro de usuário). |
-| `triggers/chat_trigger.gd` | `OpenTikChatTrigger` | Dispara para comandos (`!fire`, `!fire*`, `!a|!b`). |
-| `triggers/like_trigger.gd` | `OpenTikLikeTrigger` | Dispara a cada marco de curtidas (padrão 100). |
-| `triggers/follow_trigger.gd` | `OpenTikFollowTrigger` | Dispara em novo seguidor. |
-| `triggers/action_trigger.gd` | `OpenTikActionTrigger` | Dispara por ação (`spawn|heal`) e alvo (`slime|void_dragon`). |
-| `live_action_manager.gd` | `OpenTikActionManager` | Encaminha ações para `on_live_action(event)` no nó de `target_path`. |
+| `triggers/gift_trigger.gd` | `OpenTikGiftTrigger` | Emits `triggered(event)` for gifts (name list with `|`, minimum quantity, full combo only, user filter). |
+| `triggers/chat_trigger.gd` | `OpenTikChatTrigger` | Emits for commands (`!fire`, `!fire*`, `!a|!b`). |
+| `triggers/like_trigger.gd` | `OpenTikLikeTrigger` | Emits at every like milestone (default 100). |
+| `triggers/follow_trigger.gd` | `OpenTikFollowTrigger` | Emits on a new follower. |
+| `triggers/action_trigger.gd` | `OpenTikActionTrigger` | Emits per action (`spawn|heal`) and target (`slime|void_dragon`). |
+| `live_action_manager.gd` | `OpenTikActionManager` | Forwards actions to `on_live_action(event)` on the node at `target_path`. |
 
-Para usar: adicione o script como nó filho de qualquer cena, configure as propriedades no Inspector e conecte o sinal `triggered` ao seu método (ou use um `OpenTikActionManager` apontando para o seu script principal).
+To use: add the script as a child node of any scene, configure the properties in the Inspector and connect the `triggered` signal to your method (or use an `OpenTikActionManager` pointing at your main script).
 
-## Observações
+## Notes
 
-- Os triggers ignoram execução no editor (`Engine.is_editor_hint()`).
-- O autoload usa `WebSocketPeer` e `JSON.parse_string` nativos; não há dependências externas.
-- O `action_received` é a forma recomendada de conectar as regras do OpenTik ao jogo: as regras ficam no servidor e o jogo só executa as ações.
-- Exemplo executável e detalhes adicionais: `examples/godot/` e `docs/PLUGINS.md` na raiz do repositório.
+- Triggers skip execution in the editor (`Engine.is_editor_hint()`).
+- The autoload uses native `WebSocketPeer` and `JSON.parse_string`; there are no external dependencies.
+- `action_received` is the recommended way to connect OpenTik rules to the game: rules live on the server and the game only executes actions.
+- Runnable example and further details: `examples/godot/` and `docs/en/PLUGINS.md` at the repository root.

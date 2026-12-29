@@ -1,36 +1,38 @@
 # OpenTik LiveBridge — Unreal Engine 5
 
-Plugin C++ (`OpenTikLiveBridge`) que expõe o servidor local OpenTik como um `UGameInstanceSubsystem` com eventos e comandos para Blueprint e C++.
+**Languages:** English · [Português (Brasil)](README.pt-BR.md)
 
-- Módulo: `OpenTikLiveBridge` (Runtime, LoadingPhase `Default`).
-- Dependências: `Core`, `CoreUObject`, `Engine`, `WebSockets`, `Json`.
-- Arquivos principais:
+C++ plugin (`OpenTikLiveBridge`) that exposes the local OpenTik server as a `UGameInstanceSubsystem` with events and commands for Blueprint and C++.
+
+- Module: `OpenTikLiveBridge` (Runtime, LoadingPhase `Default`).
+- Dependencies: `Core`, `CoreUObject`, `Engine`, `WebSockets`, `Json`.
+- Main files:
   - `Source/OpenTikLiveBridge/Public/OpenTikTypes.h` — `FOpenTikEvent`, `FOpenTikConnectionStatus`.
-  - `Source/OpenTikLiveBridge/Public/OpenTikLiveBridgeSubsystem.h` — subsystem, delegates e funções.
-  - `Source/OpenTikLiveBridge/Private/OpenTikLiveBridgeSubsystem.cpp` — WebSocket, parser JSON e roteamento.
-  - `Source/OpenTikLiveBridge/Private/OpenTikLiveBridgeModule.cpp` — módulo e categoria `LogOpenTik`.
+  - `Source/OpenTikLiveBridge/Public/OpenTikLiveBridgeSubsystem.h` — subsystem, delegates and functions.
+  - `Source/OpenTikLiveBridge/Private/OpenTikLiveBridgeSubsystem.cpp` — WebSocket, JSON parser and routing.
+  - `Source/OpenTikLiveBridge/Private/OpenTikLiveBridgeModule.cpp` — module and `LogOpenTik` category.
 
-## Instalação
+## Installation
 
-1. Copie `OpenTikLiveBridge/` para `Plugins/OpenTikLiveBridge/` no seu projeto UE 5.
-2. Gere os arquivos de projeto (clique direito no `.uproject` → *Generate Visual Studio project files*) e compile.
-3. Confirme o módulo em **Edit → Plugins** (categoria Streaming) se necessário.
-4. Rode o servidor OpenTik (`cargo run` na raiz do repositório).
+1. Copy `OpenTikLiveBridge/` to `Plugins/OpenTikLiveBridge/` in your UE 5 project.
+2. Generate the project files (right-click the `.uproject` → *Generate Visual Studio project files*) and compile.
+3. Confirm the module in **Edit → Plugins** (Streaming category) if needed.
+4. Run the OpenTik server (`cargo run` at the repository root).
 
 ## Blueprint
 
-1. No `GameMode` (ou ator com acesso ao Game Instance), use **Get Game Instance → Get Subsystem (OpenTik LiveBridge)**.
-2. `BeginPlay`: chame **Connect** (abre `ws://127.0.0.1:21213/ws`; a propriedade `ServerUrl` é editável).
-3. Ligue os eventos com **Bind Event**:
-   - `OnEvent` (qualquer evento), `OnGift`, `OnChat`, `OnLike`, `OnFollow`, `OnShare`, `OnSubscribe`, `OnJoin`, `OnViewerCount`, `OnAction`, `OnSystem`;
-   - `OnConnectionChanged` (estado da sessão da live), `OnServerConnectionChanged` (WebSocket local), `OnError`.
-4. Chame **Connect Channel**:
-   - `Provider`: `tiktok`, `simulator` ou `relay`;
-   - `Channel`: `@usuario` (ou link), `simulator` ou `ws://...` para relay;
-   - `RoomId`: vazio para detecção automática.
-5. Teste com **Simulate Gift**, **Simulate Chat**, **Simulate Like**, **Simulate Follow** ou **Send Command** (`disconnect`). Ex.: `Simulate Gift("dev_ue", "Rose", 1, true)`.
+1. In the `GameMode` (or an actor with access to the Game Instance), use **Get Game Instance → Get Subsystem (OpenTik LiveBridge)**.
+2. `BeginPlay`: call **Connect** (opens `ws://127.0.0.1:21213/ws`; the `ServerUrl` property is editable).
+3. Bind the events with **Bind Event**:
+   - `OnEvent` (any event), `OnGift`, `OnChat`, `OnLike`, `OnFollow`, `OnShare`, `OnSubscribe`, `OnJoin`, `OnViewerCount`, `OnAction`, `OnSystem`;
+   - `OnConnectionChanged` (live session state), `OnServerConnectionChanged` (local WebSocket), `OnError`.
+4. Call **Connect Channel**:
+   - `Provider`: `tiktok`, `simulator` or `relay`;
+   - `Channel`: `@usuario` (or link), `simulator` or `ws://...` for relay;
+   - `RoomId`: empty for auto-detection.
+5. Test with **Simulate Gift**, **Simulate Chat**, **Simulate Like**, **Simulate Follow** or **Send Command** (`disconnect`). E.g.: `Simulate Gift("dev_ue", "Rose", 1, true)`.
 
-O `FOpenTikEvent` chega preenchido com os campos disponíveis no tipo do evento (`GiftName`, `Quantity`, `bComboCompleted`, `Diamonds`, `Message`, `Action`, `Target`, `Amount`, `Text`, `RuleName`...). Campos ausentes ficam vazios/zero/false.
+`FOpenTikEvent` arrives populated with the fields available for the event type (`GiftName`, `Quantity`, `bComboCompleted`, `Diamonds`, `Message`, `Action`, `Target`, `Amount`, `Text`, `RuleName`...). Missing fields stay empty/zero/false.
 
 ## C++
 
@@ -61,39 +63,39 @@ void AMyGameMode::HandleAction(const FOpenTikEvent& Event)
 {
     if (Event.Action == TEXT("spawn") && Event.Target == TEXT("slime"))
     {
-        // invocar (int32)Event.Amount slimes
+        // spawn (int32)Event.Amount slimes
     }
     else if (Event.Action == TEXT("heal"))
     {
-        // curar Event.Amount
+        // heal Event.Amount
     }
 }
 ```
 
-> Os handlers ligados com `AddDynamic` precisam ser `UFUNCTION()`.
+> Handlers bound with `AddDynamic` must be `UFUNCTION()`.
 
-### Referência do subsystem
+### Subsystem reference
 
-| Membro | Descrição |
+| Member | Description |
 | --- | --- |
-| `ServerUrl` | URL do WebSocket local (padrão `ws://127.0.0.1:21213/ws`). |
-| `Connect()` / `Disconnect()` | Abre/fecha o WebSocket local. |
-| `ConnectChannel(Provider, Channel, RoomId)` | Envia `connect` ao servidor. |
-| `DisconnectChannel()` | Envia `disconnect`. |
-| `SendCommand(CommandType, DataJson)` | Comando WS bruto. |
-| `SimulateEvent(EventJson)` | Envia evento JSON completo ao simulador. |
-| `SimulateGift(Username, GiftName, Quantity, bComboCompleted)` | Presente de teste. |
-| `SimulateChat(Username, Message)` | Chat de teste. |
-| `SimulateLike(Username, Count)` | Curtidas de teste. |
-| `SimulateFollow(Username)` | Seguidor de teste. |
-| `IsServerConnected()` | WebSocket local aberto? |
-| `GetConnectionStatus()` | Último `FOpenTikConnectionStatus`. |
+| `ServerUrl` | Local WebSocket URL (default `ws://127.0.0.1:21213/ws`). |
+| `Connect()` / `Disconnect()` | Opens/closes the local WebSocket. |
+| `ConnectChannel(Provider, Channel, RoomId)` | Sends `connect` to the server. |
+| `DisconnectChannel()` | Sends `disconnect`. |
+| `SendCommand(CommandType, DataJson)` | Raw WS command. |
+| `SimulateEvent(EventJson)` | Sends a full JSON event to the simulator. |
+| `SimulateGift(Username, GiftName, Quantity, bComboCompleted)` | Test gift. |
+| `SimulateChat(Username, Message)` | Test chat. |
+| `SimulateLike(Username, Count)` | Test likes. |
+| `SimulateFollow(Username)` | Test follower. |
+| `IsServerConnected()` | Local WebSocket open? |
+| `GetConnectionStatus()` | Last `FOpenTikConnectionStatus`. |
 | Delegates | `OnEvent`, `OnGift`, `OnChat`, `OnLike`, `OnFollow`, `OnShare`, `OnSubscribe`, `OnJoin`, `OnViewerCount`, `OnAction`, `OnSystem`, `OnConnectionChanged`, `OnServerConnectionChanged`, `OnError`. |
 
-## Observações e limitações
+## Notes and limitations
 
-- **Reconexão automática não incluída:** chame `Connect()` de novo se o servidor subir após o jogo (trate `OnServerConnectionChanged`/`OnError`).
-- O plugin foi escrito para UE 5.x e **não foi compilado neste ambiente** (Unreal não instalado). Se o seu engine reportar divergência de assinatura em `OnConnectionError`/`OnClosed`, ajuste os métodos `HandleConnectionError`/`HandleClosed` no `.cpp` conforme a versão.
-- Eventos e ações são entregues na thread de jogo (callbacks do módulo WebSockets).
-- Configuração de regras, ranking e player de música ficam no painel web/API; o plugin foca em consumir eventos e enviar comandos/simulações.
-- O WebSocket local não usa TLS (`ws://`).
+- **No automatic reconnect:** call `Connect()` again if the server starts after the game (handle `OnServerConnectionChanged`/`OnError`).
+- The plugin targets UE 5.x and **was not compiled in this environment** (Unreal not installed). If your engine reports a signature mismatch in `OnConnectionError`/`OnClosed`, adjust the `HandleConnectionError`/`HandleClosed` methods in the `.cpp` for your version.
+- Events and actions are delivered on the game thread (WebSockets module callbacks).
+- Rule configuration, ranking and the music player live in the web panel/API; the plugin focuses on consuming events and sending commands/simulations.
+- The local WebSocket does not use TLS (`ws://`).

@@ -1,4 +1,4 @@
-/* OpenTik Studio — painel local (JS sem dependências, sem build). */
+/* OpenTik Studio — painel local (JS sem dependências, sem build, com i18n). */
 (() => {
   'use strict';
 
@@ -11,17 +11,15 @@
   const fmt = (value) => {
     const n = Number(value);
     if (!Number.isFinite(n)) return '0';
-    return n.toLocaleString('pt-BR');
+    try { return new Intl.NumberFormat(state.lang || 'en').format(n); } catch { return String(n); }
   };
   const fmtTime = (ms) => {
     const total = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
-    const minutes = Math.floor(total / 60);
-    const seconds = total % 60;
-    return `${minutes}:${String(seconds).padStart(2, '0')}`;
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
   };
   const clock = (ts) => {
     if (!ts) return '';
-    try { return new Date(ts).toLocaleTimeString('pt-BR', { hour12: false }); } catch { return ''; }
+    try { return new Date(ts).toLocaleTimeString(state.lang || undefined, { hour12: false }); } catch { return ''; }
   };
   const emptyHTML = (title, text) => `<div class="empty"><strong>${esc(title)}</strong>${esc(text)}</div>`;
 
@@ -63,52 +61,28 @@
   // Metadados
   // ---------------------------------------------------------------------------
   const PAGES = [
-    { id: 'dashboard', label: 'Dashboard', sub: 'Visão geral da live em tempo real', icon: 'dashboard' },
-    { id: 'events', label: 'Eventos', sub: 'Monitor do fluxo normalizado de interações', icon: 'events' },
-    { id: 'rules', label: 'Regras', sub: 'Automações: gatilho → condições → ações', icon: 'rules' },
-    { id: 'simulator', label: 'Simulador', sub: 'Teste presentes, chat e curtidas sem transmitir', icon: 'simulator' },
-    { id: 'gifts', label: 'Presentes', sub: 'Catálogo dinâmico e contagem recebida', icon: 'gifts' },
-    { id: 'viewers', label: 'Espectadores', sub: 'Ranking, pontos e contribuições da plateia', icon: 'viewers' },
-    { id: 'music', label: 'Música', sub: 'Player local do streamer — fora da live', icon: 'music' },
-    { id: 'settings', label: 'Configurações', sub: 'Provedores, API local e segurança', icon: 'settings' },
+    { id: 'dashboard', icon: 'dashboard' },
+    { id: 'events', icon: 'events' },
+    { id: 'rules', icon: 'rules' },
+    { id: 'simulator', icon: 'simulator' },
+    { id: 'gifts', icon: 'gifts' },
+    { id: 'viewers', icon: 'viewers' },
+    { id: 'music', icon: 'music' },
+    { id: 'settings', icon: 'settings' },
   ];
-
-  const PROVIDERS = {
-    tiktok: { label: 'TikTok LIVE', pill: 'TikTok', placeholder: '@seucanal ou link da live', channelLabel: 'Canal do TikTok' },
-    simulator: { label: 'Simulador', pill: 'Simulador', placeholder: 'simulador local (sem live real)', channelLabel: 'Rótulo do simulador (opcional)' },
-    relay: { label: 'Relay WS', pill: 'Relay', placeholder: 'ws://localhost:9000', channelLabel: 'URL do WebSocket relay' },
-  };
-
-  const TRIGGERS = {
-    gift: { label: 'Presente', ico: '🎁' },
-    chat: { label: 'Comentário', ico: '💬' },
-    like: { label: 'Curtidas', ico: '❤️' },
-    follow: { label: 'Novo seguidor', ico: '👤' },
-    share: { label: 'Compartilhamento', ico: '↗' },
-    subscribe: { label: 'Inscrição', ico: '⭐' },
-    join: { label: 'Entrada na live', ico: '👋' },
-  };
-
-  const ACTIONS = {
-    spawn: 'Invocar',
-    damage: 'Dano',
-    heal: 'Curar',
-    give_coins: 'Dar moedas',
-    command: 'Comando',
-    overlay: 'Overlay',
-    sound: 'Som',
-    chat_reply: 'Responder no chat',
-    custom: 'Custom',
-  };
-
+  const PROVIDER_IDS = ['tiktok', 'simulator', 'relay'];
+  const TRIGGER_ICONS = { gift: '🎁', chat: '💬', like: '❤️', follow: '👤', share: '↗', subscribe: '⭐', join: '👋' };
+  const ACTION_IDS = ['spawn', 'damage', 'heal', 'give_coins', 'command', 'overlay', 'sound', 'chat_reply', 'custom'];
+  const EVENT_FILTERS = ['all', 'gift', 'chat', 'like', 'follow', 'share', 'subscribe', 'join', 'viewer_count', 'action', 'system'];
   const GIFT_EMOJI = {
     rose: '🌹', doughnut: '🍩', donut: '🍩', lion: '🦁', galaxy: '🌌', "galaxy's bestest": '✨',
     'galaxy globe': '🌍', tiktok: '🎵', 'ice cream cone': '🍦', confetti: '🎉', hearts: '💖',
-    'my first rose': '🌹', 'rosa nebula': '🌺', diamond: '💎', 'party laser': '🔦',
+    'my first rose': '🌹', 'rosa nebula': '🌺', diamond: '💎', 'party laser': '🔦', 'custom star': '⭐',
   };
   const giftEmoji = (name) => GIFT_EMOJI[String(name || '').toLowerCase().trim()] || '🎁';
   const pickSimUser = () => ['DragonSlayer', 'Nova99', 'ShadowKnight', 'Hela', 'LunaDev', 'PixelFox'][Math.floor(Math.random() * 6)];
   const currentSimUser = () => ($('#sim-user')?.value.trim()) || 'sim_player';
+  const GIFT_CHOICES = [['Rose', '🌹'], ['Doughnut', '🍩'], ['Lion', '🦁'], ['Galaxy', '🌌']];
 
   // ---------------------------------------------------------------------------
   // Estado
@@ -116,6 +90,7 @@
   const state = {
     page: 'dashboard',
     status: null, rules: [], events: [], gifts: [], viewers: [], music: null, config: null,
+    locale: {}, lang: 'en', languages: [], localeReady: false,
     ws: null, wsConnected: false, wsRetry: 0,
     uiProvider: 'tiktok', uiChannel: '', uiRoom: '', uiSimUser: 'sim_player',
     initialApplied: false,
@@ -126,6 +101,96 @@
   let tickCount = 0;
 
   // ---------------------------------------------------------------------------
+  // i18n
+  // ---------------------------------------------------------------------------
+  function t(key, vars, fallback) {
+    let template = state.locale[key];
+    if (template == null) return fallback != null ? fallback : key;
+    if (vars) {
+      template = String(template).replace(/\{(\w+)\}/g, (match, name) => (Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match));
+    }
+    return String(template);
+  }
+
+  function plural(prefix, n) {
+    return t(`${prefix}_${n === 1 ? 'one' : 'other'}`, { n: fmt(n) });
+  }
+
+  const brandName = () => (state.config && state.config.brand_name && state.config.brand_name.trim()) || 'OpenTik';
+
+  function applyStaticI18n() {
+    $$('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
+    $$('[data-i18n-title]').forEach((el) => { el.title = t(el.dataset.i18nTitle); });
+    $$('[data-i18n-placeholder]').forEach((el) => { el.placeholder = t(el.dataset.i18nPlaceholder); });
+    document.documentElement.lang = state.lang || 'en';
+    document.documentElement.dir = state.locale['_meta.dir'] === 'rtl' ? 'rtl' : 'ltr';
+    const langSel = $('#lang-select');
+    if (langSel) {
+      langSel.setAttribute('aria-label', t('top.language'));
+      langSel.title = t('top.language');
+    }
+  }
+
+  function applyBranding() {
+    const name = brandName();
+    const tagline = (state.config && state.config.brand_tagline && state.config.brand_tagline.trim()) || 'Live Interaction Engine';
+    const brand = $('#brand-name'); if (brand) brand.textContent = name;
+    const tag = $('#brand-tagline'); if (tag) tag.textContent = tagline;
+    const brandLink = $('.brand'); if (brandLink) brandLink.setAttribute('aria-label', `${name} Studio`);
+    if (state.localeReady) updatePageTitle();
+  }
+
+  function populateLanguageSelect() {
+    const sel = $('#lang-select');
+    if (!sel) return;
+    const langs = state.languages.length ? state.languages : [{ code: state.lang, label: state.lang, builtin: true }];
+    sel.innerHTML = langs.map((l) => `<option value="${esc(l.code)}" ${l.code === state.lang ? 'selected' : ''}>${esc(l.label)}${l.builtin ? '' : ' ✦'}</option>`).join('');
+    sel.hidden = false;
+  }
+
+  async function loadLocale(code, opts = {}) {
+    const render = opts.render !== false;
+    let merged, list;
+    try {
+      [merged, list] = await Promise.all([api(`/i18n/${encodeURIComponent(code)}`), api('/i18n')]);
+    } catch (err) {
+      if (code !== 'en') return loadLocale('en', opts);
+      throw err;
+    }
+    const languages = (list && list.languages) || [];
+    const exists = languages.some((l) => l.code === code);
+    state.locale = merged || {};
+    state.lang = exists ? code : 'en';
+    state.languages = languages;
+    state.localeReady = true;
+    applyStaticI18n();
+    applyBranding();
+    populateLanguageSelect();
+    if (render) {
+      closeModal();
+      renderNav();
+      renderPage();
+    }
+    return state.lang;
+  }
+
+  async function changeLanguage(code) {
+    if (!state.config || code === state.lang) return;
+    const sel = $('#lang-select');
+    try {
+      const saved = await api('/config', { method: 'PUT', body: JSON.stringify({ ...state.config, language: code }) });
+      state.config = saved;
+      await loadLocale(saved.language, { render: true });
+      updateSidebar();
+      updateConnPill();
+      toast(t('settings.language_saved'), 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+      if (sel) sel.value = state.lang;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // API / WebSocket
   // ---------------------------------------------------------------------------
   async function api(path, options = {}) {
@@ -134,7 +199,7 @@
     const res = await fetch(`/api/v1${path}`, { ...options, headers });
     let data = null;
     try { data = await res.json(); } catch { /* resposta vazia */ }
-    if (!res.ok) throw new Error((data && data.error) || `Erro HTTP ${res.status}`);
+    if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
     return data;
   }
 
@@ -144,13 +209,14 @@
     let ws;
     try { ws = new WebSocket(`${proto}://${location.host}/ws`); } catch { return; }
     state.ws = ws;
-    ws.onopen = () => { state.wsConnected = true; state.wsRetry = 0; renderWsIndicator(); };
+    ws.onopen = () => { state.wsConnected = true; state.wsRetry = 0; if (state.localeReady) renderWsIndicator(); };
     ws.onmessage = (ev) => {
       let msg; try { msg = JSON.parse(ev.data); } catch { return; }
       handleServerMessage(msg);
     };
     ws.onclose = () => {
-      state.wsConnected = false; renderWsIndicator();
+      state.wsConnected = false;
+      if (state.localeReady) renderWsIndicator();
       if (state.ws === ws) {
         state.ws = null;
         const delay = Math.min(800 * Math.pow(1.6, state.wsRetry++), 8000);
@@ -166,20 +232,30 @@
     switch (msg.type) {
       case 'hello':
         if (data.status) applyStatus(data.status);
-        if (Array.isArray(data.rules)) { state.rules = data.rules; if (state.page === 'rules') renderRulesList(); }
-        if (data.music) { state.music = data.music; if (state.page === 'music') updateMusicUI(); }
+        if (Array.isArray(data.rules)) {
+          state.rules = data.rules;
+          if (state.localeReady && state.page === 'rules' && !state.editingRuleId) renderRulesList();
+        }
+        if (data.music) {
+          state.music = data.music;
+          if (state.localeReady && state.page === 'music') updateMusicUI();
+        }
         applyInitialConnection();
         break;
       case 'event': handleIncomingEvent(data); break;
       case 'status': applyStatus(data); break;
       case 'rules':
-        if (Array.isArray(data)) { state.rules = data; if (state.page === 'rules') renderRulesList(); }
+        if (Array.isArray(data)) {
+          state.rules = data;
+          if (state.localeReady && state.page === 'rules' && !state.editingRuleId) renderRulesList();
+        }
         break;
       case 'music':
-        state.music = data; if (state.page === 'music') updateMusicUI();
+        state.music = data;
+        if (state.localeReady && state.page === 'music') updateMusicUI();
         break;
       case 'ack':
-        if (data && data.ok === false && data.command !== 'lagged') toast(`${data.command}: ${data.error || 'falhou'}`, 'error');
+        if (data && data.ok === false && data.command !== 'lagged') toast(t('ws.sim_error', { command: data.command || 'error', error: data.error || 'failed' }), 'error');
         break;
       case 'pong': break;
       default: break;
@@ -189,6 +265,7 @@
   function applyStatus(st) {
     if (!st) return;
     state.status = st;
+    if (!state.localeReady) return;
     updateSidebar();
     updateConnUI();
     updateStatCards();
@@ -199,7 +276,7 @@
     if (state.initialApplied) return;
     const c = state.status && state.status.connection;
     if (c && c.provider) {
-      state.uiProvider = PROVIDERS[c.provider] ? c.provider : 'tiktok';
+      state.uiProvider = PROVIDER_IDS.includes(c.provider) ? c.provider : 'tiktok';
       if (c.state !== 'disconnected' && c.channel && c.provider !== 'simulator') state.uiChannel = c.channel;
     }
     state.initialApplied = true;
@@ -208,56 +285,71 @@
   // ---------------------------------------------------------------------------
   // Chrome (sidebar, topbar)
   // ---------------------------------------------------------------------------
+  function currentPageMeta() {
+    return PAGES.find((p) => p.id === state.page) || PAGES[0];
+  }
+
   function updatePageTitle() {
-    const meta = PAGES.find((p) => p.id === state.page) || PAGES[0];
-    $('#page-title').textContent = meta.label;
-    $('#page-subtitle').textContent = meta.sub;
+    if (!state.localeReady) return;
+    const meta = currentPageMeta();
+    const label = t(`nav.${meta.id}`);
+    const title = $('#page-title'); if (title) title.textContent = label;
+    const sub = $('#page-subtitle'); if (sub) sub.textContent = t(`page.${meta.id}.sub`);
+    document.title = `${label} · ${brandName()}`;
   }
 
   function renderNav() {
-    $('#nav').innerHTML = PAGES.map((p) => `<a class="nav-item ${p.id === state.page ? 'active' : ''}" href="#/${p.id}" data-page="${p.id}">${icon(p.icon)}<span>${p.label}</span></a>`).join('');
+    if (!state.localeReady) return;
+    $('#nav').innerHTML = PAGES.map((p) => `<a class="nav-item ${p.id === state.page ? 'active' : ''}" href="#/${p.id}" data-page="${p.id}">${icon(p.icon)}<span>${esc(t(`nav.${p.id}`))}</span></a>`).join('');
     updatePageTitle();
-    document.title = `${PAGES.find((p) => p.id === state.page)?.label || 'Studio'} · OpenTik`;
   }
 
   function updateSidebar() {
+    if (!state.localeReady) return;
     const srv = state.status && state.status.server;
     if (srv) {
       const ws = $('#side-ws'); if (ws) ws.textContent = srv.ws_url;
-      const ver = $('#side-version'); if (ver) ver.textContent = `v${srv.version}`;
+      const ver = $('#side-version'); if (ver) ver.textContent = t('side.version', { version: srv.version });
     }
     renderWsIndicator();
   }
 
   function renderWsIndicator() {
+    if (!state.localeReady) return;
     const dot = $('#ws-dot'), label = $('#ws-label'), led = $('#side-led');
     if (dot) dot.className = `dot ${state.wsConnected ? 'on' : 'off'}`;
-    if (label) label.textContent = state.wsConnected ? 'transporte em tempo real ativo' : 'reconectando…';
+    if (label) label.textContent = state.wsConnected ? t('side.live') : t('side.connecting');
     if (led) led.className = `mini-led ${state.wsConnected ? 'on' : ''}`;
   }
 
-  function connClasses(c) {
-    if (!c) return { cls: '', label: 'Desconectado' };
-    if (c.state === 'connected') return { cls: 'on', label: 'Conectado' };
-    if (c.state === 'connecting') return { cls: 'warn', label: 'Conectando…' };
-    if (c.state === 'reconnecting') return { cls: 'warn', label: 'Reconectando…' };
-    if (c.state === 'error') return { cls: 'err', label: 'Erro' };
-    return { cls: '', label: 'Desconectado' };
+  function connStateLabel(c) {
+    const key = c && c.state ? c.state : 'disconnected';
+    return t(`conn.state.${key}`, null, t('conn.state.disconnected'));
+  }
+
+  function connInfo(c) {
+    if (!c || c.state === 'disconnected') return { cls: '', label: connStateLabel(c) };
+    if (c.state === 'connected') return { cls: 'on', label: connStateLabel(c) };
+    if (c.state === 'connecting' || c.state === 'reconnecting') return { cls: 'warn', label: connStateLabel(c) };
+    if (c.state === 'error') return { cls: 'err', label: connStateLabel(c) };
+    return { cls: '', label: connStateLabel(c) };
   }
 
   function updateConnPill() {
+    if (!state.localeReady) return;
     const pill = $('#conn-pill'), text = $('#conn-pill-text');
     if (!pill || !text) return;
     const c = state.status && state.status.connection;
-    const info = connClasses(c);
+    const info = connInfo(c);
     pill.className = `conn-pill ${info.cls}`;
-    const p = c && PROVIDERS[c.provider] ? PROVIDERS[c.provider].pill : '';
+    const p = c && PROVIDER_IDS.includes(c.provider) ? t(`provider.${c.provider}.label`) : '';
     text.textContent = c && c.provider && c.state !== 'disconnected' ? `${info.label}${p ? ` · ${p}` : ''}` : info.label;
   }
 
   function updateConnUI() {
+    if (!state.localeReady) return;
     const c = (state.status && state.status.connection) || { state: 'disconnected', provider: '', channel: '', room_id: '', reconnects: 0, error: null };
-    const info = connClasses(c);
+    const info = connInfo(c);
     const active = ['connecting', 'connected', 'reconnecting'].includes(c.state);
 
     const badge = $('#conn-badge');
@@ -269,7 +361,7 @@
     }
     const btn = $('#conn-btn'), btnText = $('#conn-btn-text');
     if (btn && btnText) {
-      btnText.textContent = active ? (c.state === 'connecting' ? 'Cancelar' : 'Desconectar') : 'Conectar';
+      btnText.textContent = active ? (c.state === 'connecting' ? t('conn.cancel') : t('conn.disconnect')) : t('conn.connect');
       btn.className = `btn ${active ? 'danger' : 'primary'}`;
       const svg = btn.querySelector('svg');
       if (svg) svg.outerHTML = icon(active ? 'x' : 'plug');
@@ -281,15 +373,16 @@
     const meta = $('#conn-meta');
     if (meta) {
       if (!c.provider || c.state === 'disconnected') {
-        meta.innerHTML = '<div class="meta-item"><span class="meta-label">Status</span><span class="meta-value">Aguardando conexão</span></div><div class="meta-item"><span class="meta-label">Dica</span><span class="meta-value">Use o simulador para testar</span></div>';
+        meta.innerHTML = `<div class="meta-item"><span class="meta-label">${esc(t('conn.meta_status'))}</span><span class="meta-value">${esc(t('conn.meta_waiting'))}</span></div><div class="meta-item"><span class="meta-label">${esc(t('conn.meta_tip'))}</span><span class="meta-value">${esc(t('conn.meta_tip_value'))}</span></div>`;
       } else {
         const since = c.since ? clock(c.since) : '—';
+        const providerLabel = PROVIDER_IDS.includes(c.provider) ? t(`provider.${c.provider}.label`) : c.provider;
         meta.innerHTML = `
-          <div class="meta-item"><span class="meta-label">Provedor</span><span class="meta-value">${esc(PROVIDERS[c.provider]?.label || c.provider)}</span></div>
-          <div class="meta-item"><span class="meta-label">Canal</span><span class="meta-value">${esc(c.channel || '—')}</span></div>
-          <div class="meta-item"><span class="meta-label">Sala</span><span class="meta-value">${esc(c.room_id || '—')}</span></div>
-          <div class="meta-item"><span class="meta-label">Conectado desde</span><span class="meta-value">${esc(since)}</span></div>
-          <div class="meta-item"><span class="meta-label">Reconexões</span><span class="meta-value">${fmt(c.reconnects || 0)}</span></div>`;
+          <div class="meta-item"><span class="meta-label">${esc(t('conn.meta_provider'))}</span><span class="meta-value">${esc(providerLabel)}</span></div>
+          <div class="meta-item"><span class="meta-label">${esc(t('conn.meta_channel'))}</span><span class="meta-value">${esc(c.channel || '—')}</span></div>
+          <div class="meta-item"><span class="meta-label">${esc(t('conn.meta_room'))}</span><span class="meta-value">${esc(c.room_id || '—')}</span></div>
+          <div class="meta-item"><span class="meta-label">${esc(t('conn.meta_since'))}</span><span class="meta-value">${esc(since)}</span></div>
+          <div class="meta-item"><span class="meta-label">${esc(t('conn.meta_reconnects'))}</span><span class="meta-value">${fmt(c.reconnects || 0)}</span></div>`;
       }
     }
     updateConnNote();
@@ -297,31 +390,19 @@
 
   function updateConnNote() {
     const note = $('#conn-provider-note');
-    if (!note) return;
-    const p = state.uiProvider;
-    if (p === 'tiktok') note.textContent = 'O Webcast do TikTok costuma exigir assinatura anti-bot; configure um assinante em Configurações se o handshake falhar.';
-    else if (p === 'simulator') note.textContent = 'Eventos 100% locais: ideal para testar regras e plugins sem abrir uma live.';
-    else note.textContent = 'Conecta a qualquer WebSocket que envie JSON no formato OpenTik ou compatível com TikFinity.';
-  }
-
-  function updateConnButtonForProvider() {
-    const btnText = $('#conn-btn-text');
-    if (!btnText) return;
-    const c = state.status && state.status.connection;
-    const active = c && ['connecting', 'connected', 'reconnecting'].includes(c.state);
-    if (!active) btnText.textContent = 'Conectar';
+    if (!note || !state.localeReady) return;
+    note.textContent = t(`provider.note.${state.uiProvider}`, null, '');
   }
 
   function selectProvider(provider) {
-    if (!PROVIDERS[provider]) return;
+    if (!PROVIDER_IDS.includes(provider)) return;
     state.uiProvider = provider;
     $$('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.provider === provider));
     const label = $('#conn-channel-label'), input = $('#conn-channel'), roomWrap = $('#conn-room-wrap');
-    if (label) label.textContent = PROVIDERS[provider].channelLabel;
-    if (input) input.placeholder = PROVIDERS[provider].placeholder;
+    if (label) label.textContent = t(`provider.${provider}.channel_label`);
+    if (input) input.placeholder = t(`provider.${provider}.placeholder`);
     if (roomWrap) roomWrap.hidden = provider !== 'tiktok';
     updateConnNote();
-    updateConnButtonForProvider();
   }
 
   async function connectOrDisconnect() {
@@ -330,21 +411,21 @@
     if (active) {
       try {
         await api('/disconnect', { method: 'POST' });
-        toast('Conexão encerrada.', 'success');
+        toast(t('conn.toast_disconnected'), 'success');
       } catch (err) { toast(err.message, 'error'); }
       return;
     }
     const provider = state.uiProvider;
     let channel = (state.uiChannel || '').trim();
     if (provider === 'simulator') channel = 'simulator';
-    if (!channel) { toast(provider === 'relay' ? 'Informe a URL ws:// ou wss:// do relay.' : 'Informe o canal (ex.: @seucanal).', 'error'); return; }
+    if (!channel) { toast(provider === 'relay' ? t('conn.err_relay_url') : t('conn.err_channel'), 'error'); return; }
     const payload = { provider, channel };
     if (provider === 'tiktok' && state.uiRoom.trim()) payload.room_id = state.uiRoom.trim();
     try {
       const res = await api('/connect', { method: 'POST', body: JSON.stringify(payload) });
       if (state.status) state.status.connection = res;
       updateConnUI(); updateConnPill();
-      toast(provider === 'simulator' ? 'Modo simulador ativado.' : 'Conexão iniciada…', 'success');
+      toast(provider === 'simulator' ? t('conn.toast_sim_enabled') : t('conn.toast_connect_started'), 'success');
     } catch (err) {
       const errEl = $('#conn-error');
       if (errEl) { errEl.hidden = false; errEl.textContent = err.message; }
@@ -355,49 +436,53 @@
   // ---------------------------------------------------------------------------
   // Eventos
   // ---------------------------------------------------------------------------
+  const actionLabel = (id) => t(`rules.action.${id}`, null, id);
+
   function eventInfo(e) {
-    const user = e.display_name || e.username || 'Espectador';
-    const handle = e.username ? `@${e.username}` : '';
-    const source = e.source ? ` · ${e.source}` : '';
+    const rawUser = e.display_name || e.username || t('evt.no_user');
+    const user = `<b>${esc(rawUser)}</b>`;
+    const handle = esc(e.username ? `@${e.username}` : t('evt.no_user'));
+    const source = e.source ? esc(t('evt.source_suffix', { source: e.source })) : '';
     switch (e.type) {
       case 'gift': {
         const qty = e.quantity ?? e.repeat_count ?? 1;
         const d = e.diamonds ?? 0;
         const completed = e.combo_completed !== false;
-        return {
-          cls: 'gift', icon: giftEmoji(e.gift_name),
-          title: `<b>${esc(user)}</b> enviou ${giftEmoji(e.gift_name)} <b>${esc(e.gift_name || 'Presente')}</b> <span class="qty">×${fmt(qty)}</span>${completed ? '' : ' <span class="event-sub">combo em andamento</span>'}`,
-          sub: `${esc(handle || 'sem usuário')} · ${fmt(d)} 💎 por unidade · +${fmt(d * qty)} diamantes${source}`,
-        };
+        const gift = `${giftEmoji(e.gift_name)} <b>${esc(e.gift_name || 'Gift')}</b>`;
+        const title = t('evt.gift.title', { user, gift, qty: `<span class="qty">×${fmt(qty)}</span>` })
+          + (completed ? '' : ` <span class="event-sub">${esc(t('evt.gift.combo'))}</span>`);
+        return { cls: 'gift', icon: giftEmoji(e.gift_name), title, sub: t('evt.gift.sub', { handle, diamonds: fmt(d), total: fmt(d * qty), source }) };
       }
       case 'chat':
-        return { cls: 'chat', icon: '💬', title: `<b>${esc(user)}</b>: <span class="cmd">${esc(e.message || '')}</span>`, sub: `${esc(handle || 'chat')}${source}` };
+        return { cls: 'chat', icon: '💬', title: t('evt.chat.title', { user, message: `<span class="cmd">${esc(e.message || '')}</span>` }), sub: t('evt.chat.sub', { handle, source }) };
       case 'like':
-        return { cls: 'like', icon: '❤️', title: `<b>${esc(user)}</b> curtiu <span class="qty">+${fmt(e.count ?? 1)}</span>`, sub: `${esc(handle || 'curtidas')} · total ${fmt(e.total_likes ?? 0)} curtidas${source}` };
+        return { cls: 'like', icon: '❤️', title: t('evt.like.title', { user, count: `<span class="qty">+${fmt(e.count ?? 1)}</span>` }), sub: t('evt.like.sub', { handle, total: fmt(e.total_likes ?? 0), source }) };
       case 'follow':
-        return { cls: 'follow', icon: '👤', title: `<b>${esc(user)}</b> seguiu o canal`, sub: `${esc(handle || 'novo seguidor')}${source}` };
+        return { cls: 'follow', icon: '👤', title: t('evt.follow.title', { user }), sub: t('evt.follow.sub', { handle, source }) };
       case 'share':
-        return { cls: 'share', icon: '↗', title: `<b>${esc(user)}</b> compartilhou a live`, sub: `${esc(handle || 'compartilhamento')}${source}` };
+        return { cls: 'share', icon: '↗', title: t('evt.share.title', { user }), sub: t('evt.share.sub', { handle, source }) };
       case 'subscribe':
-        return { cls: 'subscribe', icon: '⭐', title: `<b>${esc(user)}</b> fez uma inscrição`, sub: `${esc(handle || 'inscrição')} · mês ${fmt(e.sub_month ?? 1)}${source}` };
+        return { cls: 'subscribe', icon: '⭐', title: t('evt.subscribe.title', { user }), sub: t('evt.subscribe.sub', { handle, month: fmt(e.sub_month ?? 1), source }) };
       case 'join':
-        return { cls: 'join', icon: '👋', title: `<b>${esc(user)}</b> entrou na live`, sub: `${esc(handle || 'entrada')}${source}` };
+        return { cls: 'join', icon: '👋', title: t('evt.join.title', { user }), sub: t('evt.join.sub', { handle, source }) };
       case 'viewer_count':
-        return { cls: 'viewer_count', icon: '👁', title: `Plateia agora: <b>${fmt(e.viewers ?? 0)}</b>`, sub: `Total de espectadores: ${fmt(e.total_viewers ?? e.viewers ?? 0)}${source}` };
+        return { cls: 'viewer_count', icon: '👁', title: t('evt.viewer_count.title', { viewers: fmt(e.viewers ?? 0) }), sub: t('evt.viewer_count.sub', { total: fmt(e.total_viewers ?? e.viewers ?? 0), source }) };
       case 'action': {
-        const label = ACTIONS[e.action] || e.action || 'Ação';
+        const label = `<b>${esc(actionLabel(e.action || 'custom'))}</b>`;
         const target = e.target ? ` <span class="cmd">${esc(e.target)}</span>` : '';
         const amount = e.amount != null && e.amount !== 0 ? ` <span class="qty">×${fmt(e.amount)}</span>` : '';
+        const userPart = e.username ? esc(t('evt.by_user', { handle: `@${e.username}` })) : '';
+        const textPart = e.text ? esc(` · ${e.text}`) : '';
         return {
           cls: 'action', icon: '⚡',
-          title: `<b>${esc(label)}</b>${target}${amount}`,
-          sub: `Regra “${esc(e.rule_name || '—')}”${e.username ? ` · por ${esc(handle)}` : ''}${e.text ? ` · ${esc(e.text)}` : ''}`,
+          title: t('evt.action.title', { label, target, amount }),
+          sub: t('evt.action.sub', { rule: esc(e.rule_name || '—'), user: userPart, text: textPart }),
         };
       }
       case 'system':
-        return { cls: 'system', icon: '🛰', title: `<b>Sistema</b> ${esc(e.detail || 'Evento interno')}`, sub: `origem: ${esc(e.source || 'api')}` };
+        return { cls: 'system', icon: '🛰', title: t('evt.system.title', { detail: esc(e.detail || '') }), sub: t('evt.system.sub', { source: esc(e.source || 'api') }) };
       default:
-        return { cls: 'system', icon: '•', title: `<b>${esc(e.type || 'evento')}</b>`, sub: `${esc(handle)}${source}` };
+        return { cls: 'system', icon: '•', title: `<b>${esc(e.type || 'event')}</b>`, sub: `${handle}${source}` };
     }
   }
 
@@ -414,6 +499,7 @@
     if (!e || !e.type) return;
     state.events.push(e);
     if (state.events.length > 500) state.events.splice(0, state.events.length - 500);
+    if (!state.localeReady) return;
 
     if (state.page === 'dashboard') {
       if (!state.eventsPaused) {
@@ -459,44 +545,46 @@
   // ---------------------------------------------------------------------------
   // Dashboard
   // ---------------------------------------------------------------------------
-  function statCard(key, label, tone, ico, initialSub) {
+  function statCard(key, tone, ico) {
+    const labelKey = key === 'actions_fired' ? 'actions' : key;
     return `<div class="stat-card tone-${tone}">
       <div class="stat-ico">${ico}</div>
-      <div class="stat-label">${label}</div>
+      <div class="stat-label">${esc(t(`stats.${labelKey}`))}</div>
       <div class="stat-value" data-stat="${key}">0</div>
-      <div class="stat-sub" data-stat-sub="${key}">${esc(initialSub)}</div>
+      <div class="stat-sub" data-stat-sub="${key}"></div>
     </div>`;
   }
 
   function renderDashboard() {
     const activeProv = state.uiProvider;
-    const meta = PROVIDERS[activeProv] || PROVIDERS.tiktok;
+    const channelLabel = t(`provider.${activeProv}.channel_label`);
+    const placeholder = t(`provider.${activeProv}.placeholder`);
     $('#view').innerHTML = `
       <div class="dash-grid">
         <section class="card conn-card">
           <div class="conn-head">
             <div>
-              <span class="eyebrow">Conexão ao vivo</span>
-              <h2>Conecte sua live</h2>
-              <p>Transforme presentes, chat, curtidas e seguidores em eventos e ações no jogo — direto do TikTok LIVE para o seu engine.</p>
+              <span class="eyebrow">${esc(t('conn.kicker'))}</span>
+              <h2>${esc(t('conn.title'))}</h2>
+              <p>${esc(t('conn.desc'))}</p>
             </div>
-            <span class="conn-badge" id="conn-badge"><span class="dot"></span><span id="conn-badge-text">Desconectado</span></span>
+            <span class="conn-badge" id="conn-badge"><span class="dot"></span><span id="conn-badge-text">${esc(t('conn.state.disconnected'))}</span></span>
           </div>
-          <div class="seg" role="group" aria-label="Provedor de eventos">
-            ${Object.entries(PROVIDERS).map(([id, p]) => `<button type="button" class="seg-btn ${activeProv === id ? 'active' : ''}" data-action="provider" data-provider="${id}"><span class="seg-dot"></span>${esc(p.label)}</button>`).join('')}
+          <div class="seg" role="group" aria-label="${esc(t('conn.meta_provider'))}">
+            ${PROVIDER_IDS.map((id) => `<button type="button" class="seg-btn ${activeProv === id ? 'active' : ''}" data-action="provider" data-provider="${id}"><span class="seg-dot"></span>${esc(t(`provider.${id}.label`))}</button>`).join('')}
           </div>
           <div class="conn-form">
             <div class="field full">
-              <label for="conn-channel" id="conn-channel-label">${esc(meta.channelLabel)}</label>
-              <input class="input" id="conn-channel" value="${esc(state.uiChannel)}" placeholder="${esc(meta.placeholder)}" autocomplete="off" spellcheck="false">
+              <label for="conn-channel" id="conn-channel-label">${esc(channelLabel)}</label>
+              <input class="input" id="conn-channel" value="${esc(state.uiChannel)}" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">
             </div>
             <div class="field ${activeProv === 'tiktok' ? '' : 'full'}" id="conn-room-wrap" ${activeProv === 'tiktok' ? '' : 'hidden'}>
-              <label for="conn-room">room_id (opcional)</label>
-              <input class="input" id="conn-room" value="${esc(state.uiRoom)}" placeholder="detectado automaticamente" autocomplete="off" spellcheck="false">
+              <label for="conn-room">${esc(t('conn.room_label'))}</label>
+              <input class="input" id="conn-room" value="${esc(state.uiRoom)}" placeholder="${esc(t('conn.room_placeholder'))}" autocomplete="off" spellcheck="false">
             </div>
           </div>
           <div class="conn-actions">
-            <button type="button" class="btn primary" id="conn-btn" data-action="connect">${icon('plug')} <span id="conn-btn-text">Conectar</span></button>
+            <button type="button" class="btn primary" id="conn-btn" data-action="connect">${icon('plug')} <span id="conn-btn-text">${esc(t('conn.connect'))}</span></button>
             <span class="conn-note" id="conn-provider-note" style="margin:0"></span>
           </div>
           <div class="conn-error" id="conn-error" hidden></div>
@@ -505,50 +593,47 @@
 
         <section class="card">
           <div class="card-head">
-            <div><span class="eyebrow">Integração</span><h3 class="card-title" style="margin-top:4px">API local em tempo real</h3><p class="card-desc">Aberto automaticamente ao iniciar o servidor.</p></div>
+            <div><span class="eyebrow">${esc(t('api.kicker'))}</span><h3 class="card-title" style="margin-top:4px">${esc(t('api.title'))}</h3><p class="card-desc">${esc(t('api.desc'))}</p></div>
           </div>
           ${apiEndpointsHTML()}
-          <p class="api-foot">Plugins <b>Godot</b>, <b>Unity</b> e <b>Unreal</b> conectam direto nesse WebSocket. Eventos chegam normalizados e as ações das regras saem como <code>type: "action"</code>.</p>
+          <p class="api-foot">${t('api.foot')}</p>
         </section>
 
         <section class="stats-grid">
-          ${statCard('viewers', 'Espectadores', 'mint', '👥', '0 únicos')}
-          ${statCard('events_per_minute', 'Eventos / min', 'pink', '⚡', '0 no total')}
-          ${statCard('gifts', 'Presentes', 'amber', '🎁', 'combo concluído')}
-          ${statCard('diamonds', 'Diamantes', 'violet', '💎', 'recebidos')}
-          ${statCard('likes', 'Curtidas', 'pink', '❤️', 'contabilizadas')}
-          ${statCard('follows', 'Seguidores', 'blue', '＋', 'novos seguidores')}
-          ${statCard('actions_fired', 'Ações', 'green', '✦', 'ações disparadas')}
+          ${statCard('viewers', 'mint', '👥')}
+          ${statCard('events_per_minute', 'pink', '⚡')}
+          ${statCard('gifts', 'amber', '🎁')}
+          ${statCard('diamonds', 'violet', '💎')}
+          ${statCard('likes', 'pink', '❤️')}
+          ${statCard('follows', 'blue', '＋')}
+          ${statCard('actions_fired', 'green', '✦')}
         </section>
 
         <section class="card feed-card">
           <div class="card-head">
-            <div><h3 class="card-title">Monitor de eventos</h3><p class="card-desc">Últimos eventos normalizados recebidos pelo motor.</p></div>
-            <a class="link-more" href="#/events">Ver todos →</a>
+            <div><h3 class="card-title">${esc(t('feed.title'))}</h3><p class="card-desc">${esc(t('feed.desc'))}</p></div>
+            <a class="link-more" href="#/events">${esc(t('feed.view_all'))}</a>
           </div>
           <div class="feed-wrap"><div id="dash-feed" class="event-list compact"></div></div>
         </section>
 
         <section class="card quick-card">
           <div class="card-head">
-            <div><h3 class="card-title">Simulador rápido</h3><p class="card-desc">Dispare interações de teste sem abrir uma live.</p></div>
-            <a class="link-more" href="#/simulator">Abrir simulador →</a>
+            <div><h3 class="card-title">${esc(t('quick.title'))}</h3><p class="card-desc">${esc(t('quick.desc'))}</p></div>
+            <a class="link-more" href="#/simulator">${esc(t('quick.open'))}</a>
           </div>
           <div class="preset-grid">
-            <button type="button" class="preset-btn" data-action="sim-gift" data-gift="Rose" data-qty="1"><span class="pe">🌹</span><span class="pn"><b>Rose</b><small>1 💎 · invocar slime</small></span></button>
-            <button type="button" class="preset-btn" data-action="sim-gift" data-gift="Doughnut" data-qty="1"><span class="pe">🍩</span><span class="pn"><b>Doughnut</b><small>30 💎 · curar 20 HP</small></span></button>
-            <button type="button" class="preset-btn" data-action="sim-gift" data-gift="Lion" data-qty="1"><span class="pe">🦁</span><span class="pn"><b>Lion</b><small>29.999 💎 · invocar chefe</small></span></button>
-            <button type="button" class="preset-btn" data-action="sim-gift" data-gift="Galaxy" data-qty="1"><span class="pe">🌌</span><span class="pn"><b>Galaxy</b><small>1.000 💎 · presente especial</small></span></button>
+            ${['Rose', 'Doughnut', 'Lion', 'Galaxy'].map((g) => `<button type="button" class="preset-btn" data-action="sim-gift" data-gift="${g}" data-qty="1"><span class="pe">${giftEmoji(g)}</span><span class="pn"><b>${g}</b><small>${esc(t(`quick.${g.toLowerCase()}_sub`))}</small></span></button>`).join('')}
           </div>
           <div class="quick-sep"></div>
           <form class="inline-form" data-form="quick-chat">
-            <input class="input" id="quick-chat-input" placeholder="Comentário: !fire" maxlength="500" autocomplete="off">
-            <button class="btn primary small" type="submit">Enviar</button>
+            <input class="input" id="quick-chat-input" placeholder="${esc(t('quick.chat_placeholder'))}" maxlength="500" autocomplete="off">
+            <button class="btn primary small" type="submit">${esc(t('quick.send'))}</button>
           </form>
           <div class="sim-actions-row">
-            <button type="button" class="btn ghost small" data-action="sim-quick" data-kind="follow">＋ Seguir</button>
-            <button type="button" class="btn ghost small" data-action="sim-quick" data-kind="share">↗ Compartilhar</button>
-            <button type="button" class="btn ghost small" data-action="sim-quick" data-kind="like" data-count="100">❤️ +100 curtidas</button>
+            <button type="button" class="btn ghost small" data-action="sim-quick" data-kind="follow">${esc(t('quick.follow'))}</button>
+            <button type="button" class="btn ghost small" data-action="sim-quick" data-kind="share">${esc(t('quick.share'))}</button>
+            <button type="button" class="btn ghost small" data-action="sim-quick" data-kind="like" data-count="100">${esc(t('quick.likes100'))}</button>
           </div>
         </section>
       </div>`;
@@ -564,7 +649,8 @@
     const apiBase = srv.api_base || `${location.protocol}//${host}`;
     const wsUrl = srv.ws_url || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${host}/ws`;
     const sseUrl = srv.sse_url || `${apiBase}/api/v1/stream`;
-    const row = (cls, tag, url) => `<div class="endpoint ${cls}"><span class="tag">${tag}</span><code>${esc(url)}</code><button type="button" class="icon-btn" data-action="copy" data-copy="${esc(url)}" title="Copiar ${tag}">${icon('copy')}</button></div>`;
+    const copyTitle = t('api.copy_title');
+    const row = (cls, tag, url) => `<div class="endpoint ${cls}"><span class="tag">${tag}</span><code>${esc(url)}</code><button type="button" class="icon-btn" data-action="copy" data-copy="${esc(url)}" title="${esc(copyTitle)} ${tag}">${icon('copy')}</button></div>`;
     return `<div class="api-list">${row('', 'REST', `${apiBase}/api/v1`)}${row('ws', 'WS', wsUrl)}${row('sse', 'SSE', sseUrl)}</div>`;
   }
 
@@ -572,10 +658,11 @@
     const feed = $('#dash-feed');
     if (!feed) return;
     const items = state.events.slice(-10).reverse();
-    feed.innerHTML = items.length ? items.map(eventRowHTML).join('') : emptyHTML('Nenhum evento ainda', 'Use o simulador ao lado ou conecte uma live para começar.');
+    feed.innerHTML = items.length ? items.map(eventRowHTML).join('') : emptyHTML(t('feed.empty_title'), t('feed.empty_text'));
   }
 
   function updateStatCards() {
+    if (!state.localeReady) return;
     const s = state.status && state.status.stats;
     if (!s) return;
     const set = (key, value, sub) => {
@@ -583,38 +670,33 @@
       const sb = $(`[data-stat-sub="${key}"]`); if (sb && sub != null) sb.textContent = sub;
     };
     const viewers = s.viewers_online > 0 ? s.viewers_online : s.unique_viewers;
-    set('viewers', viewers, `${fmt(s.unique_viewers)} únicos · ${fmt(s.total_viewers)} total`);
-    set('events_per_minute', s.events_per_minute, `${fmt(s.events_total)} eventos no total`);
-    set('gifts', s.gifts, 'presentes completados');
-    set('diamonds', s.diamonds, 'diamantes recebidos');
-    set('likes', s.likes, 'curtidas contabilizadas');
-    set('follows', s.follows, 'novos seguidores');
-    set('actions_fired', s.actions_fired, 'ações disparadas');
+    set('viewers', viewers, t('stats.viewers_sub', { unique: fmt(s.unique_viewers), total: fmt(s.total_viewers) }));
+    set('events_per_minute', s.events_per_minute, t('stats.events_sub', { n: fmt(s.events_total) }));
+    set('gifts', s.gifts, t('stats.gifts_sub'));
+    set('diamonds', s.diamonds, t('stats.diamonds_sub'));
+    set('likes', s.likes, t('stats.likes_sub'));
+    set('follows', s.follows, t('stats.follows_sub'));
+    set('actions_fired', s.actions_fired, t('stats.actions_sub'));
   }
 
   // ---------------------------------------------------------------------------
   // Página: Eventos
   // ---------------------------------------------------------------------------
-  const EVENT_FILTERS = [
-    ['all', 'Todos'], ['gift', 'Presentes'], ['chat', 'Chat'], ['like', 'Curtidas'], ['follow', 'Seguidores'],
-    ['share', 'Compartilhamentos'], ['subscribe', 'Inscrições'], ['join', 'Entradas'], ['viewer_count', 'Plateia'], ['action', 'Ações'], ['system', 'Sistema'],
-  ];
-
   function renderEventsPage() {
     $('#view').innerHTML = `
       <div class="page-head">
-        <div><h2>Monitor de eventos</h2><p>Fluxo normalizado em tempo real. Histórico em memória: até 500 eventos (chat não é gravado em disco).</p></div>
+        <div><h2>${esc(t('events.heading'))}</h2><p>${esc(t('events.desc'))}</p></div>
         <div class="page-actions">
-          <button type="button" class="btn ghost small" id="events-pause" data-action="events-pause">${icon('pause')} <span id="events-pause-text">Pausar</span></button>
-          <button type="button" class="btn danger small" data-action="events-clear">${icon('trash')} Limpar</button>
+          <button type="button" class="btn ghost small" id="events-pause" data-action="events-pause">${icon('pause')} <span id="events-pause-text">${esc(t('events.pause'))}</span></button>
+          <button type="button" class="btn danger small" data-action="events-clear">${icon('trash')} ${esc(t('events.clear'))}</button>
         </div>
       </div>
       <div class="toolbar">
         <div class="chips" id="event-chips">
-          ${EVENT_FILTERS.map(([id, label]) => `<button type="button" class="chip ${state.eventFilter === id ? 'active' : ''}" data-action="event-filter" data-filter="${id}">${label}</button>`).join('')}
+          ${EVENT_FILTERS.map((id) => `<button type="button" class="chip ${state.eventFilter === id ? 'active' : ''}" data-action="event-filter" data-filter="${id}">${esc(t(`events.filters.${id}`))}</button>`).join('')}
         </div>
         <span class="spacer"></span>
-        <div class="input-wrap">${icon('search')}<input class="input" id="events-search" placeholder="Buscar usuário, presente, texto…" value="${esc(state.eventSearch)}" autocomplete="off"></div>
+        <div class="input-wrap">${icon('search')}<input class="input" id="events-search" placeholder="${esc(t('events.search_placeholder'))}" value="${esc(state.eventSearch)}" autocomplete="off"></div>
       </div>
       <div class="card events-card"><div class="event-list" id="events-list"></div></div>`;
     renderEventsList();
@@ -627,15 +709,16 @@
     const items = state.events.filter(eventMatchesFilter).slice(-150).reverse();
     list.innerHTML = items.length
       ? items.map(eventRowHTML).join('')
-      : emptyHTML('Nenhum evento para mostrar', state.events.length ? 'Nenhum evento corresponde ao filtro ou à busca.' : 'Conecte uma live ou use o simulador para gerar eventos.');
+      : emptyHTML(t('events.empty_title'), state.events.length ? t('events.empty_filtered') : t('events.empty_text'));
     updatePauseUI();
   }
 
   function updatePauseUI() {
     const text = $('#events-pause-text');
     if (!text) return;
-    if (state.eventsPaused) text.textContent = state.newWhilePaused > 0 ? `Retomar (${state.newWhilePaused} novos)` : 'Retomar';
-    else text.textContent = 'Pausar';
+    text.textContent = state.eventsPaused
+      ? (state.newWhilePaused > 0 ? t('events.resume_n', { n: state.newWhilePaused }) : t('events.resume'))
+      : t('events.pause');
     const btn = $('#events-pause');
     if (btn) { const svg = btn.querySelector('svg'); if (svg) svg.outerHTML = icon(state.eventsPaused ? 'play' : 'pause'); }
   }
@@ -647,12 +730,12 @@
   }
 
   async function clearEvents() {
-    if (!confirm('Limpar o histórico de eventos em memória?')) return;
+    if (!confirm(t('events.confirm_clear'))) return;
     try {
       await api('/events', { method: 'DELETE' });
       state.events = []; state.newWhilePaused = 0;
       renderEventsList();
-      toast('Histórico limpo.', 'success');
+      toast(t('events.cleared'), 'success');
     } catch (err) { toast(err.message, 'error'); }
   }
 
@@ -662,10 +745,10 @@
   function renderRulesPage() {
     $('#view').innerHTML = `
       <div class="page-head">
-        <div><h2>Regras de automação</h2><p>Cada regra combina um gatilho, um filtro opcional e uma ou mais ações. Salvas em <code>opentik-data/rules.json</code>.</p></div>
+        <div><h2>${esc(t('rules.heading'))}</h2><p>${t('rules.desc')}</p></div>
         <div class="page-actions">
-          <span class="badge system" id="rules-count">0 regras</span>
-          <button type="button" class="btn primary" data-action="rule-new">${icon('plus')} Nova regra</button>
+          <span class="badge system" id="rules-count"></span>
+          <button type="button" class="btn primary" data-action="rule-new">${icon('plus')} ${esc(t('rules.new'))}</button>
         </div>
       </div>
       <div class="rules-grid" id="rules-list"></div>`;
@@ -675,35 +758,35 @@
   function filterDescription(r) {
     const f = (r.filter || '').trim();
     if (r.trigger === 'gift') {
-      const parts = [f ? `presente <code>${esc(f)}</code>` : 'qualquer presente'];
-      if ((r.min_quantity || 0) > 1) parts.push(`mínimo <code>${fmt(r.min_quantity)}</code>`);
-      if (r.combo_each) parts.push('a cada tick do combo');
+      const parts = [f ? t('rules.gift_filter', { value: esc(f) }) : t('rules.any_gift')];
+      if ((r.min_quantity || 0) > 1) parts.push(t('rules.min_n', { n: fmt(r.min_quantity) }));
+      if (r.combo_each) parts.push(t('rules.combo_each'));
       return parts.join(' · ');
     }
-    if (r.trigger === 'chat') return f ? `comentário <code>${esc(f)}</code>` : 'qualquer comentário';
-    if (r.trigger === 'like') return `a cada <code>${fmt(r.min_quantity || 100)}</code> curtidas`;
-    return 'qualquer espectador';
+    if (r.trigger === 'chat') return f ? t('rules.chat_filter', { value: esc(f) }) : t('rules.any_chat');
+    if (r.trigger === 'like') return t('rules.every_likes', { n: fmt(r.min_quantity || 100) });
+    return t('rules.any_viewer');
   }
 
   function ruleCardHTML(r) {
-    const t = TRIGGERS[r.trigger] || { label: r.trigger, ico: '•' };
+    const triggerLabel = t(`rules.trigger.${r.trigger}`, null, r.trigger);
+    const ico = TRIGGER_ICONS[r.trigger] || '•';
     const pills = (r.actions || []).map((a) => {
-      const label = ACTIONS[a.action] || a.action;
+      const label = actionLabel(a.action);
       const target = a.target ? ` <code>${esc(a.target)}</code>` : '';
       const amount = a.amount ? ` <span class="amt">×${fmt(a.amount)}</span>` : '';
       return `<span class="action-pill" title="${esc(a.text || '')}">${esc(label)}${target}${amount}</span>`;
     }).join('');
-    const foot = [];
-    foot.push(`<span>Gatilho <b style="color:var(--muted)">${esc(t.label)}</b></span>`);
-    if (r.cooldown_ms > 0) foot.push(`<span>Cooldown ${fmt(r.cooldown_ms)} ms</span>`);
-    foot.push(`<span>${(r.actions || []).length} ${(r.actions || []).length === 1 ? 'ação' : 'ações'}</span>`);
+    const foot = [`<span>${esc(t('rules.foot_trigger'))} <b style="color:var(--muted)">${esc(triggerLabel)}</b></span>`];
+    if (r.cooldown_ms > 0) foot.push(`<span>${esc(t('rules.foot_cooldown', { n: fmt(r.cooldown_ms) }))}</span>`);
+    foot.push(`<span>${esc(plural('rules.foot_actions', (r.actions || []).length))}</span>`);
     return `<article class="rule-card ${r.enabled ? '' : 'disabled'}" data-rule-id="${esc(r.id)}">
       <div class="rule-top">
-        <span class="badge ${esc(r.trigger)}">${t.ico} ${esc(t.label)}</span>
+        <span class="badge ${esc(r.trigger)}">${ico} ${esc(triggerLabel)}</span>
         <div class="rule-tools">
-          <label class="switch" title="${r.enabled ? 'Desativar regra' : 'Ativar regra'}"><input type="checkbox" data-rule-toggle="${esc(r.id)}" ${r.enabled ? 'checked' : ''} aria-label="Ativar regra ${esc(r.name)}"><span></span></label>
-          <button type="button" class="icon-btn" data-action="rule-edit" data-id="${esc(r.id)}" title="Editar regra">${icon('edit')}</button>
-          <button type="button" class="icon-btn danger" data-action="rule-delete" data-id="${esc(r.id)}" title="Excluir regra">${icon('trash')}</button>
+          <label class="switch" title="${esc(t(r.enabled ? 'rules.toggle_off' : 'rules.toggle_on'))}"><input type="checkbox" data-rule-toggle="${esc(r.id)}" ${r.enabled ? 'checked' : ''} aria-label="${esc(t(r.enabled ? 'rules.toggle_off' : 'rules.toggle_on'))}"><span></span></label>
+          <button type="button" class="icon-btn" data-action="rule-edit" data-id="${esc(r.id)}" title="${esc(t('rules.edit_title'))}">${icon('edit')}</button>
+          <button type="button" class="icon-btn danger" data-action="rule-delete" data-id="${esc(r.id)}" title="${esc(t('rules.delete_confirm', { name: r.name }))}">${icon('trash')}</button>
         </div>
       </div>
       <h3 class="rule-name">${esc(r.name)}</h3>
@@ -714,12 +797,13 @@
   }
 
   function renderRulesList() {
+    if (!state.localeReady) return;
     const wrap = $('#rules-list');
     if (!wrap) return;
     const count = $('#rules-count');
-    if (count) count.textContent = `${state.rules.length} ${state.rules.length === 1 ? 'regra' : 'regras'}`;
+    if (count) count.textContent = plural('rules.count', state.rules.length);
     if (!state.rules.length) {
-      wrap.innerHTML = `<div class="empty" style="grid-column:1/-1"><strong>Nenhuma regra configurada</strong>Clique em “Nova regra” para transformar interações da live em ações no jogo.</div>`;
+      wrap.innerHTML = `<div class="empty" style="grid-column:1/-1"><strong>${esc(t('rules.empty_title'))}</strong>${esc(t('rules.empty_text'))}</div>`;
       return;
     }
     wrap.innerHTML = state.rules.map(ruleCardHTML).join('');
@@ -735,51 +819,51 @@
       <div class="modal-backdrop" data-action="modal-close">
         <div class="modal" role="dialog" aria-modal="true" aria-labelledby="rule-modal-title">
           <div class="modal-head">
-            <div><span class="eyebrow">Editor de automação</span><h2 id="rule-modal-title">${rule ? 'Editar regra' : 'Nova regra'}</h2></div>
-            <button type="button" class="icon-btn" data-action="modal-close" aria-label="Fechar">${icon('x')}</button>
+            <div><span class="eyebrow">${esc(t('rules.editor.kicker'))}</span><h2 id="rule-modal-title">${esc(t(rule ? 'rules.edit_title' : 'rules.editor.new_title'))}</h2></div>
+            <button type="button" class="icon-btn" data-action="modal-close" aria-label="${esc(t('common.close'))}">${icon('x')}</button>
           </div>
           <div class="modal-body">
             <form id="rule-form" novalidate>
               <div class="form-grid">
                 <div class="field form-row">
-                  <label for="rule-name">Nome da regra</label>
-                  <input class="input" id="rule-name" data-rfield="name" maxlength="80" required value="${esc(d.name)}" placeholder="Ex.: Rosa → invocar slime" autocomplete="off">
+                  <label for="rule-name">${esc(t('rules.editor.name'))}</label>
+                  <input class="input" id="rule-name" data-rfield="name" maxlength="80" required value="${esc(d.name)}" placeholder="${esc(t('rules.editor.name_placeholder'))}" autocomplete="off">
                 </div>
                 <div class="field">
-                  <label for="rule-trigger">Gatilho</label>
+                  <label for="rule-trigger">${esc(t('rules.editor.trigger'))}</label>
                   <select class="input" id="rule-trigger" data-rfield="trigger">
-                    ${Object.entries(TRIGGERS).map(([id, t]) => `<option value="${id}" ${d.trigger === id ? 'selected' : ''}>${t.ico} ${esc(t.label)}</option>`).join('')}
+                    ${Object.keys(TRIGGER_ICONS).map((id) => `<option value="${id}" ${d.trigger === id ? 'selected' : ''}>${TRIGGER_ICONS[id]} ${esc(t(`rules.trigger.${id}`))}</option>`).join('')}
                   </select>
                 </div>
                 <div class="field">
-                  <label for="rule-filter" id="rule-filter-label">Filtro</label>
+                  <label for="rule-filter" id="rule-filter-label">${esc(t('rules.editor.filter'))}</label>
                   <input class="input" id="rule-filter" data-rfield="filter" maxlength="120" value="${esc(d.filter)}" autocomplete="off" spellcheck="false">
                   <span class="hint" id="rule-filter-hint"></span>
                 </div>
                 <div class="field">
-                  <label for="rule-min" id="rule-min-label">Quantidade mínima</label>
+                  <label for="rule-min" id="rule-min-label">${esc(t('rules.editor.min'))}</label>
                   <input class="input" id="rule-min" data-rfield="min_quantity" type="number" min="0" max="1000000000" step="1" value="${Number(d.min_quantity) || 0}">
                 </div>
                 <div class="field">
-                  <label for="rule-cooldown">Cooldown (ms)</label>
+                  <label for="rule-cooldown">${esc(t('rules.editor.cooldown'))}</label>
                   <input class="input" id="rule-cooldown" data-rfield="cooldown_ms" type="number" min="0" max="3600000" step="50" value="${Number(d.cooldown_ms) || 0}">
                 </div>
                 <div class="field form-row">
-                  <label class="check-line"><input type="checkbox" data-rfield="combo_each" ${d.combo_each ? 'checked' : ''}> Disparar a cada tick do combo (presentes), em vez de apenas ao completar</label>
+                  <label class="check-line"><input type="checkbox" data-rfield="combo_each" ${d.combo_each ? 'checked' : ''}> ${esc(t('rules.editor.combo_each'))}</label>
                 </div>
               </div>
               <div class="actions-editor">
                 <div class="section-head">
-                  <h3>Ações executadas</h3>
-                  <button type="button" class="btn ghost small" data-action="rule-add-action">${icon('plus')} Adicionar ação</button>
+                  <h3>${esc(t('rules.editor.actions_title'))}</h3>
+                  <button type="button" class="btn ghost small" data-action="rule-add-action">${icon('plus')} ${esc(t('rules.editor.add_action'))}</button>
                 </div>
-                <div class="action-row-head"><span>Ação</span><span>Alvo / comando</span><span>Valor</span><span>Texto (opcional)</span><span></span></div>
+                <div class="action-row-head"><span>${esc(t('rules.editor.col_action'))}</span><span>${esc(t('rules.editor.col_target'))}</span><span>${esc(t('rules.editor.col_amount'))}</span><span>${esc(t('rules.editor.col_text'))}</span><span></span></div>
                 <div class="actions-list" id="rule-actions"></div>
               </div>
               <div class="form-error" id="rule-form-error" hidden></div>
               <div class="modal-foot">
-                <button type="button" class="btn ghost" data-action="modal-close">Cancelar</button>
-                <button type="submit" class="btn primary" id="rule-save-btn">${icon('check')} Salvar regra</button>
+                <button type="button" class="btn ghost" data-action="modal-close">${esc(t('common.cancel'))}</button>
+                <button type="submit" class="btn primary" id="rule-save-btn">${icon('check')} ${esc(t('rules.editor.save'))}</button>
               </div>
             </form>
           </div>
@@ -796,13 +880,13 @@
     if (!wrap || !state.ruleDraft) return;
     wrap.innerHTML = state.ruleDraft.actions.map((a, i) => `
       <div class="action-row" data-action-row data-index="${i}">
-        <select class="input" data-afield="action" aria-label="Tipo da ação ${i + 1}">
-          ${Object.entries(ACTIONS).map(([id, label]) => `<option value="${id}" ${a.action === id ? 'selected' : ''}>${esc(label)}</option>`).join('')}
+        <select class="input" data-afield="action" aria-label="${esc(t('rules.editor.col_action'))} ${i + 1}">
+          ${ACTION_IDS.map((id) => `<option value="${id}" ${a.action === id ? 'selected' : ''}>${esc(t(`rules.action.${id}`))}</option>`).join('')}
         </select>
-        <input class="input" data-afield="target" maxlength="120" value="${esc(a.target || '')}" placeholder="slime, npc, fireball…" autocomplete="off">
-        <input class="input" data-afield="amount" type="number" step="1" value="${Number(a.amount) || 0}" aria-label="Valor">
-        <input class="input" data-afield="text" maxlength="280" value="${esc(a.text || '')}" placeholder="Opcional" autocomplete="off">
-        <button type="button" class="icon-btn danger" data-action="rule-remove-action" title="Remover ação">${icon('x')}</button>
+        <input class="input" data-afield="target" maxlength="120" value="${esc(a.target || '')}" placeholder="${esc(t('rules.editor.target_placeholder'))}" autocomplete="off">
+        <input class="input" data-afield="amount" type="number" step="1" value="${Number(a.amount) || 0}" aria-label="${esc(t('rules.editor.col_amount'))}">
+        <input class="input" data-afield="text" maxlength="280" value="${esc(a.text || '')}" placeholder="${esc(t('common.optional_text'))}" autocomplete="off">
+        <button type="button" class="icon-btn danger" data-action="rule-remove-action" title="${esc(t('common.delete'))}">${icon('x')}</button>
       </div>`).join('');
   }
 
@@ -828,21 +912,15 @@
     const trigger = $('#rule-trigger')?.value || 'gift';
     const filter = $('#rule-filter'), filterLabel = $('#rule-filter-label'), filterHint = $('#rule-filter-hint');
     const min = $('#rule-min'), minLabel = $('#rule-min-label');
-    if (!filter || !min || !filterLabel || !filterHint || !minLabel) return; // modal fechado
-    const set = (disabled, placeholder, hint) => { filter.disabled = disabled; filter.placeholder = placeholder; filterHint.textContent = hint; };
-    if (trigger === 'gift') {
-      min.disabled = false; minLabel.textContent = 'Quantidade mínima do presente';
-      set(false, 'Rose | Doughnut (vazio = qualquer)', 'Nome exato do presente, sem diferenciar maiúsculas. Use | para alternativas. Vazio = qualquer presente.');
-    } else if (trigger === 'chat') {
-      min.disabled = true; minLabel.textContent = 'Não usado neste gatilho';
-      set(false, '!fire', 'Palavra-chave do comentário. Use * no final para prefixo (!fire*) e | para alternativas.');
-    } else if (trigger === 'like') {
-      min.disabled = false; minLabel.textContent = 'Marco de curtidas (ex.: 100)';
-      set(true, '—', 'Curtidas não usam filtro de texto; o marco define a cada quantas curtidas a regra dispara.');
-    } else {
-      min.disabled = true; minLabel.textContent = 'Não usado neste gatilho';
-      set(true, '—', 'Este gatilho não usa filtro: qualquer evento do tipo dispara a regra.');
-    }
+    if (!filter || !min || !filterLabel || !filterHint || !minLabel) return;
+    const kind = trigger === 'gift' ? 'gift' : trigger === 'chat' ? 'chat' : trigger === 'like' ? 'like' : 'none';
+    const filterKind = kind === 'gift' || kind === 'chat' ? kind : 'none';
+    filterLabel.textContent = t(`rules.editor.filter_label_${filterKind}`);
+    filter.placeholder = t(`rules.editor.filter_placeholder_${filterKind}`);
+    filterHint.textContent = t(`rules.editor.hint_${kind}`);
+    minLabel.textContent = t(`rules.editor.min_label_${kind}`);
+    filter.disabled = kind === 'like' || kind === 'none';
+    min.disabled = kind === 'chat' || kind === 'none';
   }
 
   function closeModal() {
@@ -858,8 +936,8 @@
     if (!d) return;
     const errEl = $('#rule-form-error');
     const fail = (msg) => { if (errEl) { errEl.hidden = false; errEl.textContent = msg; } };
-    if (!d.name.trim()) { fail('Dê um nome para a regra.'); return; }
-    if (!d.actions.length) { fail('Adicione pelo menos uma ação.'); return; }
+    if (!d.name.trim()) { fail(t('rules.editor.err_name')); return; }
+    if (!d.actions.length) { fail(t('rules.editor.err_actions')); return; }
     const payload = {
       id: state.editingRuleId || '',
       name: d.name.trim(),
@@ -881,7 +959,7 @@
       if (idx >= 0) state.rules[idx] = saved; else state.rules.push(saved);
       closeModal();
       renderRulesList();
-      toast('Regra salva.', 'success');
+      toast(t('rules.saved'), 'success');
     } catch (err) {
       if (btn) btn.disabled = false;
       fail(err.message);
@@ -895,7 +973,7 @@
       const saved = await api(`/rules/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ ...rule, enabled }) });
       state.rules = state.rules.map((r) => (r.id === id ? saved : r));
       renderRulesList();
-      toast(enabled ? 'Regra ativada.' : 'Regra desativada.');
+      toast(t(enabled ? 'rules.enabled_toast' : 'rules.disabled_toast'));
     } catch (err) {
       toast(err.message, 'error');
       renderRulesList();
@@ -905,75 +983,73 @@
   async function deleteRule(id) {
     const rule = state.rules.find((r) => r.id === id);
     if (!rule) return;
-    if (!confirm(`Excluir a regra “${rule.name}”?`)) return;
+    if (!confirm(t('rules.delete_confirm', { name: rule.name }))) return;
     try {
       await api(`/rules/${encodeURIComponent(id)}`, { method: 'DELETE' });
       state.rules = state.rules.filter((r) => r.id !== id);
       renderRulesList();
-      toast('Regra excluída.', 'success');
+      toast(t('rules.deleted_toast'), 'success');
     } catch (err) { toast(err.message, 'error'); }
   }
 
   // ---------------------------------------------------------------------------
   // Página: Simulador
   // ---------------------------------------------------------------------------
-  const GIFT_CHOICES = [['Rose', '🌹'], ['Doughnut', '🍩'], ['Lion', '🦁'], ['Galaxy', '🌌']];
-
   function renderSimulatorPage() {
     $('#view').innerHTML = `
       <div class="sim-user-bar">
-        <label for="sim-user">Espectador de teste</label>
+        <label for="sim-user">${esc(t('sim.user_label'))}</label>
         <input class="input" id="sim-user" value="${esc(state.uiSimUser)}" maxlength="64" autocomplete="off" spellcheck="false">
-        <span class="hint">Usado em todos os eventos abaixo. Também alimenta o ranking de espectadores.</span>
+        <span class="hint">${esc(t('sim.user_hint'))}</span>
       </div>
       <div class="sim-grid">
         <div class="sim-stack">
           <section class="card">
             <div class="card-head">
-              <div><h3 class="card-title">Presente</h3><p class="card-desc">Regras de combo disparam ao completar — ou a cada tick, se a regra pedir.</p></div>
+              <div><h3 class="card-title">${esc(t('sim.gift_title'))}</h3><p class="card-desc">${esc(t('sim.gift_desc'))}</p></div>
               <span class="badge gift">gift</span>
             </div>
             <div class="gift-picker">
               ${GIFT_CHOICES.map(([name, emoji]) => `<button type="button" class="gift-choice ${name === 'Rose' ? 'active' : ''}" data-action="sim-gift-pick" data-gift="${name}"><span class="g-emoji">${emoji}</span>${name}</button>`).join('')}
             </div>
             <form data-sim-form="gift" class="sim-form-grid">
-              <div class="field"><label for="sim-gift-name">Presente</label><input class="input" id="sim-gift-name" value="Rose" autocomplete="off"></div>
-              <div class="field"><label for="sim-gift-qty">Quantidade</label><input class="input" id="sim-gift-qty" type="number" min="1" max="100000" value="1"></div>
-              <div class="field full"><label class="check-line"><input type="checkbox" id="sim-combo" checked> Combo concluído (repeatEnd = true)</label></div>
-              <div class="full"><button type="submit" class="btn primary block">${icon('gift')} Simular presente</button></div>
+              <div class="field"><label for="sim-gift-name">${esc(t('sim.gift_label'))}</label><input class="input" id="sim-gift-name" value="Rose" autocomplete="off"></div>
+              <div class="field"><label for="sim-gift-qty">${esc(t('sim.qty_label'))}</label><input class="input" id="sim-gift-qty" type="number" min="1" max="100000" value="1"></div>
+              <div class="field full"><label class="check-line"><input type="checkbox" id="sim-combo" checked> ${esc(t('sim.combo_label'))}</label></div>
+              <div class="full"><button type="submit" class="btn primary block">${icon('gift')} ${esc(t('sim.send_gift'))}</button></div>
             </form>
           </section>
 
           <section class="card">
             <div class="card-head">
-              <div><h3 class="card-title">Interações</h3><p class="card-desc">Chat, curtidas, seguidores, compartilhamentos, inscrições e plateia.</p></div>
-              <span class="badge chat">eventos</span>
+              <div><h3 class="card-title">${esc(t('sim.interactions_title'))}</h3><p class="card-desc">${esc(t('sim.interactions_desc'))}</p></div>
+              <span class="badge chat">events</span>
             </div>
             <form data-sim-form="chat" class="inline-form" style="margin-bottom:12px">
-              <input class="input" id="sim-chat-input" placeholder="Comentário: !fire" maxlength="500" autocomplete="off">
-              <button type="submit" class="btn primary small">Enviar chat</button>
+              <input class="input" id="sim-chat-input" placeholder="${esc(t('sim.chat_placeholder'))}" maxlength="500" autocomplete="off">
+              <button type="submit" class="btn primary small">${esc(t('sim.send_chat'))}</button>
             </form>
             <form data-sim-form="like" class="like-row" style="margin-bottom:12px">
-              <div class="field"><label for="sim-like-count">Curtidas de uma vez</label><input class="input" id="sim-like-count" type="number" min="1" max="1000000" value="100"></div>
-              <button type="submit" class="btn ghost">❤️ Simular curtidas</button>
+              <div class="field"><label for="sim-like-count">${esc(t('sim.likes_label'))}</label><input class="input" id="sim-like-count" type="number" min="1" max="1000000" value="100"></div>
+              <button type="submit" class="btn ghost">${esc(t('sim.simulate_likes'))}</button>
             </form>
             <div class="sim-actions-row" style="margin-top:0;margin-bottom:12px">
-              <button type="button" class="btn ghost small" data-action="sim-quick" data-kind="follow">＋ Seguir</button>
-              <button type="button" class="btn ghost small" data-action="sim-quick" data-kind="share">↗ Compartilhar</button>
-              <button type="button" class="btn ghost small" data-action="sim-quick" data-kind="subscribe">⭐ Inscrever-se</button>
-              <button type="button" class="btn ghost small" data-action="sim-quick" data-kind="join">👋 Entrar na live</button>
+              <button type="button" class="btn ghost small" data-action="sim-quick" data-kind="follow">${esc(t('sim.follow'))}</button>
+              <button type="button" class="btn ghost small" data-action="sim-quick" data-kind="share">${esc(t('sim.share'))}</button>
+              <button type="button" class="btn ghost small" data-action="sim-quick" data-kind="subscribe">${esc(t('sim.subscribe'))}</button>
+              <button type="button" class="btn ghost small" data-action="sim-quick" data-kind="join">${esc(t('sim.join'))}</button>
             </div>
             <form data-sim-form="viewers" class="like-row">
-              <div class="field"><label for="sim-viewers">Espectadores online</label><input class="input" id="sim-viewers" type="number" min="0" value="1284"></div>
-              <div class="field"><label for="sim-total-viewers">Total (opcional)</label><input class="input" id="sim-total-viewers" type="number" min="0" placeholder="5000"></div>
-              <button type="submit" class="btn ghost">👁 Atualizar plateia</button>
+              <div class="field"><label for="sim-viewers">${esc(t('sim.viewers_online'))}</label><input class="input" id="sim-viewers" type="number" min="0" value="1284"></div>
+              <div class="field"><label for="sim-total-viewers">${esc(t('sim.total_optional'))}</label><input class="input" id="sim-total-viewers" type="number" min="0" placeholder="5000"></div>
+              <button type="submit" class="btn ghost">${esc(t('sim.update_audience'))}</button>
             </form>
           </section>
         </div>
 
         <section class="card sim-log-card">
           <div class="card-head">
-            <div><h3 class="card-title">Log da simulação</h3><p class="card-desc">Eventos enviados e ações disparadas pelas regras.</p></div>
+            <div><h3 class="card-title">${esc(t('sim.log_title'))}</h3><p class="card-desc">${esc(t('sim.log_desc'))}</p></div>
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="var(--amber)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8Z"/></svg>
           </div>
           <div class="sim-log-scroll"><div id="sim-log" class="event-list"></div></div>
@@ -990,7 +1066,7 @@
     const log = $('#sim-log');
     if (!log) return;
     const items = simLogEvents();
-    log.innerHTML = items.length ? items.map(eventRowHTML).join('') : emptyHTML('Aguardando eventos…', 'Dispare um presente ou interação ao lado. O resultado das regras aparece aqui.');
+    log.innerHTML = items.length ? items.map(eventRowHTML).join('') : emptyHTML(t('sim.log_empty_title'), t('sim.log_empty_text'));
   }
 
   function selectGiftChoice(name) {
@@ -1021,13 +1097,13 @@
     const diamonds = state.gifts.reduce((a, g) => a + (g.diamonds || 0) * (g.count || 0), 0);
     $('#view').innerHTML = `
       <div class="page-head">
-        <div><h2>Catálogo de presentes</h2><p>Presets conhecidos + presentes descobertos em tempo real. Valores em diamantes podem variar por região.</p></div>
-        <div class="input-wrap">${icon('search')}<input class="input" id="gifts-search" placeholder="Buscar presente…" value="${esc(state.viewState.giftsQuery)}" autocomplete="off"></div>
+        <div><h2>${esc(t('gifts.heading'))}</h2><p>${esc(t('gifts.desc'))}</p></div>
+        <div class="input-wrap">${icon('search')}<input class="input" id="gifts-search" placeholder="${esc(t('gifts.search_placeholder'))}" value="${esc(state.viewState.giftsQuery)}" autocomplete="off"></div>
       </div>
       <div class="summary-row">
-        <div class="mini-stat"><span class="mi">🎁</span><div><div class="ml">Presentes no catálogo</div><div class="mv">${fmt(state.gifts.length)}</div></div></div>
-        <div class="mini-stat"><span class="mi" style="background:var(--amber-soft)">💎</span><div><div class="ml">Unidades recebidas</div><div class="mv">${fmt(units)}</div></div></div>
-        <div class="mini-stat"><span class="mi" style="background:var(--mint-soft)">✨</span><div><div class="ml">Diamantes estimados</div><div class="mv">${fmt(diamonds)}</div></div></div>
+        <div class="mini-stat"><span class="mi">🎁</span><div><div class="ml">${esc(t('gifts.catalog_count'))}</div><div class="mv">${fmt(state.gifts.length)}</div></div></div>
+        <div class="mini-stat"><span class="mi" style="background:var(--amber-soft)">💎</span><div><div class="ml">${esc(t('gifts.received_units'))}</div><div class="mv">${fmt(units)}</div></div></div>
+        <div class="mini-stat"><span class="mi" style="background:var(--mint-soft)">✨</span><div><div class="ml">${esc(t('gifts.estimated_diamonds'))}</div><div class="mv">${fmt(diamonds)}</div></div></div>
       </div>
       <div class="gifts-grid" id="gifts-grid"></div>`;
     renderGiftsList();
@@ -1042,9 +1118,9 @@
       ? items.map((g) => `<div class="gift-card">
           <div class="gift-emoji">${giftEmoji(g.name)}</div>
           <div class="gift-info"><div class="gift-name">${esc(g.name)}</div><div class="gift-meta">#${esc(g.id || '—')} · ${fmt(g.diamonds || 0)} 💎</div></div>
-          <div class="gift-count"><b>${fmt(g.count || 0)}</b><small>recebidos</small></div>
+          <div class="gift-count"><b>${fmt(g.count || 0)}</b><small>${esc(t('gifts.received'))}</small></div>
         </div>`).join('')
-      : `<div class="empty" style="grid-column:1/-1"><strong>Nenhum presente encontrado</strong>Ajuste a busca ou envie presentes pelo simulador.</div>`;
+      : `<div class="empty" style="grid-column:1/-1"><strong>${esc(t('gifts.empty_title'))}</strong>${esc(t('gifts.empty_text'))}</div>`;
   }
 
   // ---------------------------------------------------------------------------
@@ -1055,13 +1131,13 @@
     const top = state.viewers[0];
     $('#view').innerHTML = `
       <div class="page-head">
-        <div><h2>Espectadores</h2><p>Ranking em memória com pontos virtuais (LivePoints): presentes, curtidas, chat, follows e shares somam pontos.</p></div>
-        <div class="input-wrap">${icon('search')}<input class="input" id="viewers-search" placeholder="Buscar espectador…" value="${esc(state.viewState.viewersQuery)}" autocomplete="off"></div>
+        <div><h2>${esc(t('viewers.heading'))}</h2><p>${esc(t('viewers.desc'))}</p></div>
+        <div class="input-wrap">${icon('search')}<input class="input" id="viewers-search" placeholder="${esc(t('viewers.search_placeholder'))}" value="${esc(state.viewState.viewersQuery)}" autocomplete="off"></div>
       </div>
       <div class="summary-row">
-        <div class="mini-stat"><span class="mi" style="background:var(--mint-soft)">👥</span><div><div class="ml">Espectadores únicos</div><div class="mv">${fmt(state.viewers.length)}</div></div></div>
-        <div class="mini-stat"><span class="mi" style="background:var(--amber-soft)">👑</span><div><div class="ml">Top fã</div><div class="mv" style="font-size:15px">${esc(top ? (top.display_name || top.username) : '—')}</div></div></div>
-        <div class="mini-stat"><span class="mi" style="background:var(--violet-soft)">✦</span><div><div class="ml">Pontos distribuídos</div><div class="mv">${fmt(totalPoints)}</div></div></div>
+        <div class="mini-stat"><span class="mi" style="background:var(--mint-soft)">👥</span><div><div class="ml">${esc(t('viewers.unique'))}</div><div class="mv">${fmt(state.viewers.length)}</div></div></div>
+        <div class="mini-stat"><span class="mi" style="background:var(--amber-soft)">👑</span><div><div class="ml">${esc(t('viewers.top_fan'))}</div><div class="mv" style="font-size:15px">${esc(top ? (top.display_name || top.username) : '—')}</div></div></div>
+        <div class="mini-stat"><span class="mi" style="background:var(--violet-soft)">✦</span><div><div class="ml">${esc(t('viewers.points_total'))}</div><div class="mv">${fmt(totalPoints)}</div></div></div>
       </div>
       <div class="card table-card" id="viewers-table"></div>`;
     renderViewersTable();
@@ -1076,14 +1152,14 @@
       .filter(({ v }) => !q || `${v.username || ''} ${v.display_name || ''}`.toLowerCase().includes(q))
       .slice(0, 100);
     if (!list.length) {
-      wrap.innerHTML = emptyHTML('Nenhum espectador ainda', 'Use o simulador ou conecte uma live: cada interação cria ou atualiza o perfil do espectador.');
+      wrap.innerHTML = emptyHTML(t('viewers.empty_title'), t('viewers.empty_text'));
       return;
     }
     const maxPoints = Math.max(1, ...list.map(({ v }) => v.points || 0));
     wrap.innerHTML = `<div class="table-scroll"><table class="data">
-      <thead><tr><th>#</th><th>Espectador</th><th>Pontos</th><th class="num">Presentes</th><th class="num">Diamantes</th><th class="num">Curtidas</th><th class="num">Chat</th><th class="num">Seguiu</th></tr></thead>
+      <thead><tr><th>${esc(t('viewers.col_rank'))}</th><th>${esc(t('viewers.col_viewer'))}</th><th>${esc(t('viewers.col_points'))}</th><th class="num">${esc(t('viewers.col_gifts'))}</th><th class="num">${esc(t('viewers.col_diamonds'))}</th><th class="num">${esc(t('viewers.col_likes'))}</th><th class="num">${esc(t('viewers.col_chat'))}</th><th class="num">${esc(t('viewers.col_follows'))}</th></tr></thead>
       <tbody>${list.map(({ v, rank }) => {
-        const name = v.display_name || v.username || 'Espectador';
+        const name = v.display_name || v.username || 'Viewer';
         const initial = name.trim().charAt(0) || '?';
         const rankCls = rank <= 3 ? ` top${rank}` : '';
         const pct = Math.max(2, Math.round(((v.points || 0) / maxPoints) * 100));
@@ -1113,19 +1189,19 @@
               <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
             </div>
             <div class="now-info">
-              <div class="now-kicker"><span class="dot" id="music-audio-dot"></span><span id="music-audio-flag">Verificando dispositivo de áudio…</span></div>
-              <div class="now-title" id="music-now-title">Nenhuma faixa selecionada</div>
-              <div class="now-sub" id="music-now-sub">Adicione uma faixa na playlist para começar.</div>
+              <div class="now-kicker"><span class="dot" id="music-audio-dot"></span><span id="music-audio-flag">${esc(t('music.checking'))}</span></div>
+              <div class="now-title" id="music-now-title">${esc(t('music.no_track'))}</div>
+              <div class="now-sub" id="music-now-sub">${esc(t('music.add_track_hint'))}</div>
               <div class="progress"><i id="music-progress-fill"></i></div>
               <div class="now-times"><span id="music-time-cur">0:00</span><span id="music-time-dur">0:00</span></div>
             </div>
           </div>
           <div class="player-row">
             <div class="controls">
-              <button type="button" class="ctrl" data-action="music-prev" title="Anterior" aria-label="Faixa anterior">${icon('prev')}</button>
-              <button type="button" class="ctrl primary" id="music-play-btn" data-action="music-toggle" title="Tocar" aria-label="Tocar ou pausar">${icon('play')}</button>
-              <button type="button" class="ctrl" data-action="music-next" title="Próxima" aria-label="Próxima faixa">${icon('next')}</button>
-              <button type="button" class="ctrl" data-action="music-stop" title="Parar" aria-label="Parar">${icon('stop')}</button>
+              <button type="button" class="ctrl" data-action="music-prev" title="${esc(t('music.prev'))}" aria-label="${esc(t('music.prev'))}">${icon('prev')}</button>
+              <button type="button" class="ctrl primary" id="music-play-btn" data-action="music-toggle" title="${esc(t('music.play'))}" aria-label="${esc(t('music.play'))}">${icon('play')}</button>
+              <button type="button" class="ctrl" data-action="music-next" title="${esc(t('music.next'))}" aria-label="${esc(t('music.next'))}">${icon('next')}</button>
+              <button type="button" class="ctrl" data-action="music-stop" title="${esc(t('music.stop'))}" aria-label="${esc(t('music.stop'))}">${icon('stop')}</button>
             </div>
             <div class="volume-box">
               ${icon('volume')}
@@ -1133,40 +1209,38 @@
             </div>
           </div>
           <div class="player-flag">
-            <label class="switch" title="Ligar/desligar player"><input type="checkbox" id="music-enabled" checked aria-label="Ativar player"><span></span></label>
-            <span id="music-enabled-label">Player ativo</span>
+            <label class="switch" title="${esc(t('music.enable_player'))}"><input type="checkbox" id="music-enabled" checked aria-label="${esc(t('music.enable_player'))}"><span></span></label>
+            <span id="music-enabled-label">${esc(t('music.player_enabled'))}</span>
           </div>
           <div class="player-error" id="music-error" hidden></div>
         </section>
 
         <section class="card">
           <div class="card-head">
-            <div><h3 class="card-title">Adicionar faixas</h3><p class="card-desc">MP3, WAV, FLAC ou OGG. Tudo fica em <code>opentik-data/music</code>.</p></div>
-            <button type="button" class="icon-btn" data-action="music-refresh" title="Atualizar estado">${icon('refresh')}</button>
+            <div><h3 class="card-title">${esc(t('music.adding'))}</h3><p class="card-desc">${t('music.formats')}</p></div>
+            <button type="button" class="icon-btn" data-action="music-refresh" title="${esc(t('music.refresh_title'))}">${icon('refresh')}</button>
           </div>
           <div class="upload-box">
             <button type="button" class="drop-zone" data-action="music-upload-btn">
               ${icon('upload')}
-              <b>Enviar arquivo de música</b>
-              <span>Clique para escolher do computador (até 200 MB)</span>
-              <small>O arquivo é copiado para a pasta local do OpenTik</small>
+              <b>${esc(t('music.upload_title'))}</b>
+              <span>${esc(t('music.upload_sub'))}</span>
+              <small>${esc(t('music.upload_hint'))}</small>
             </button>
             <input type="file" id="music-file" accept=".mp3,.wav,.flac,.ogg,audio/mpeg,audio/wav,audio/flac,audio/ogg" multiple hidden>
-            <div class="section-head" style="margin:6px 0 0"><h3>Ou use um caminho local</h3></div>
+            <div class="section-head" style="margin:6px 0 0"><h3>${esc(t('music.or_path'))}</h3></div>
             <form class="path-form" data-form="music-add-path">
-              <input class="input" id="music-path-input" placeholder="C:\\Músicas\\faixa.mp3" autocomplete="off" spellcheck="false">
-              <button type="submit" class="btn ghost small">Adicionar</button>
+              <input class="input" id="music-path-input" placeholder="${esc(t('music.path_placeholder'))}" autocomplete="off" spellcheck="false">
+              <button type="submit" class="btn ghost small">${esc(t('music.add'))}</button>
             </form>
           </div>
-          <div class="music-note">
-            <b>Visível para o streamer, invisível no TikTok.</b> O player toca no seu computador (saída de áudio padrão) e não envia nada para a live. Mantenha esta janela fora da captura do OBS; para a música tocar só no seu fone, use headphones ou um dispositivo de saída separado.
-          </div>
+          <div class="music-note">${t('music.invisible_note')}</div>
         </section>
 
         <section class="card playlist-card" style="grid-column:1/-1">
           <div class="card-head">
-            <div><h3 class="card-title">Playlist</h3><p class="card-desc">A reprodução avança automaticamente para a próxima faixa.</p></div>
-            <span class="badge system" id="music-count">0 faixas</span>
+            <div><h3 class="card-title">${esc(t('music.playlist'))}</h3><p class="card-desc">${esc(t('music.playlist_desc'))}</p></div>
+            <span class="badge system" id="music-count"></span>
           </div>
           <div class="playlist" id="music-playlist"></div>
         </section>
@@ -1176,21 +1250,21 @@
 
   function updateMusicUI() {
     const m = state.music;
-    if (!m) return;
+    if (!m || !state.localeReady) return;
     const titleEl = $('#music-now-title');
-    if (!titleEl) return; // não está na página de música
+    if (!titleEl) return;
     const list = m.playlist || [];
     const idx = m.current_index;
     const track = idx != null && list[idx] ? list[idx] : null;
 
-    titleEl.textContent = track ? track.title : 'Nenhuma faixa selecionada';
+    titleEl.textContent = track ? track.title : t('music.no_track');
     const sub = $('#music-now-sub');
-    if (sub) sub.textContent = track ? track.path : 'Adicione uma faixa na playlist para começar.';
+    if (sub) sub.textContent = track ? track.path : t('music.add_track_hint');
 
     const playing = !!m.playing && !m.paused;
     const cover = $('#music-cover'); if (cover) cover.classList.toggle('playing', playing);
     const playBtn = $('#music-play-btn');
-    if (playBtn) { playBtn.innerHTML = icon(playing ? 'pause' : 'play'); playBtn.title = playing ? 'Pausar' : 'Tocar'; }
+    if (playBtn) { playBtn.innerHTML = icon(playing ? 'pause' : 'play'); playBtn.title = playing ? t('music.pause') : t('music.play'); playBtn.setAttribute('aria-label', playBtn.title); }
 
     const dur = m.duration_ms || 0, pos = m.position_ms || 0;
     const fill = $('#music-progress-fill'); if (fill) fill.style.width = `${dur > 0 ? Math.min(100, (pos / dur) * 100) : 0}%`;
@@ -1203,27 +1277,27 @@
       vol.value = pct; vol.style.setProperty('--fill', `${pct}%`);
     }
     const en = $('#music-enabled'); if (en) en.checked = !!m.enabled;
-    const enLabel = $('#music-enabled-label'); if (enLabel) enLabel.textContent = m.enabled ? 'Player ativo' : 'Player desativado';
+    const enLabel = $('#music-enabled-label'); if (enLabel) enLabel.textContent = m.enabled ? t('music.player_enabled') : t('music.player_disabled');
     const audioFlag = $('#music-audio-flag');
-    if (audioFlag) audioFlag.textContent = m.audio_available ? 'Dispositivo de áudio pronto' : 'Sem dispositivo de áudio (playlist salva mesmo assim)';
+    if (audioFlag) audioFlag.textContent = m.audio_available ? t('music.ready') : t('music.no_device');
     const audioDot = $('#music-audio-dot'); if (audioDot) audioDot.className = `dot ${m.audio_available ? 'on' : ''}`;
     const err = $('#music-error');
     if (err) { if (m.error) { err.hidden = false; err.textContent = m.error; } else { err.hidden = true; err.textContent = ''; } }
-    const count = $('#music-count'); if (count) count.textContent = `${list.length} ${list.length === 1 ? 'faixa' : 'faixas'}`;
+    const count = $('#music-count'); if (count) count.textContent = plural('music.count', list.length);
 
     const pl = $('#music-playlist');
     if (pl) {
       pl.innerHTML = list.length
-        ? list.map((t, i) => `<div class="track-row ${i === idx ? 'active' : ''}" data-track-id="${esc(t.id)}">
+        ? list.map((tr, i) => `<div class="track-row ${i === idx ? 'active' : ''}" data-track-id="${esc(tr.id)}">
             <div class="track-index">${i === idx && playing ? '▶' : String(i + 1).padStart(2, '0')}</div>
-            <div class="track-meta"><div class="track-title">${esc(t.title)}</div><div class="track-path" title="${esc(t.path)}">${esc(t.path)}</div></div>
-            <span class="track-badge">${esc(t.source || 'local')}</span>
+            <div class="track-meta"><div class="track-title">${esc(tr.title)}</div><div class="track-path" title="${esc(tr.path)}">${esc(tr.path)}</div></div>
+            <span class="track-badge">${esc(tr.source || 'local')}</span>
             <div class="track-actions">
-              <button type="button" class="icon-btn" data-action="music-play-index" data-index="${i}" title="Tocar faixa">${icon('play')}</button>
-              <button type="button" class="icon-btn danger" data-action="music-remove" data-id="${esc(t.id)}" title="Remover faixa">${icon('trash')}</button>
+              <button type="button" class="icon-btn" data-action="music-play-index" data-index="${i}" title="${esc(t('music.play_track'))}">${icon('play')}</button>
+              <button type="button" class="icon-btn danger" data-action="music-remove" data-id="${esc(tr.id)}" title="${esc(t('music.remove_track'))}">${icon('trash')}</button>
             </div>
           </div>`).join('')
-        : `<div class="empty small"><strong>Playlist vazia</strong>Envie um arquivo de áudio ou adicione um caminho local para começar.</div>`;
+        : `<div class="empty small"><strong>${esc(t('music.empty_title'))}</strong>${esc(t('music.empty_text'))}</div>`;
     }
   }
 
@@ -1238,12 +1312,12 @@
 
   async function removeTrack(id) {
     const m = state.music;
-    const track = m && (m.playlist || []).find((t) => t.id === id);
-    if (!confirm(`Remover “${track ? track.title : 'faixa'}” da playlist?`)) return;
+    const track = m && (m.playlist || []).find((tr) => tr.id === id);
+    if (!confirm(t('music.remove_confirm', { title: track ? track.title : 'track' }))) return;
     try {
       state.music = await api(`/music/tracks/${encodeURIComponent(id)}`, { method: 'DELETE' });
       updateMusicUI();
-      toast('Faixa removida.', 'success');
+      toast(t('music.removed'), 'success');
     } catch (err) { toast(err.message, 'error'); }
   }
 
@@ -1255,10 +1329,10 @@
       try {
         const res = await fetch('/api/v1/music/upload', { method: 'POST', body: fd });
         let body = null; try { body = await res.json(); } catch { /* vazio */ }
-        if (!res.ok) throw new Error((body && body.error) || `Erro HTTP ${res.status}`);
+        if (!res.ok) throw new Error((body && body.error) || `HTTP ${res.status}`);
         state.music = body;
         updateMusicUI();
-        toast(`“${file.name}” adicionada à playlist.`, 'success');
+        toast(t('music.uploaded', { name: file.name }), 'success');
       } catch (err) { toast(err.message, 'error'); }
     }
   }
@@ -1266,69 +1340,111 @@
   // ---------------------------------------------------------------------------
   // Página: Configurações
   // ---------------------------------------------------------------------------
+  function languageOptions(selected) {
+    const langs = state.languages.length ? state.languages : [{ code: 'en', label: 'English', builtin: true }];
+    return langs.map((l) => `<option value="${esc(l.code)}" ${l.code === selected ? 'selected' : ''}>${esc(l.label)}${l.builtin ? '' : ' ✦'}</option>`).join('');
+  }
+
   function renderSettingsPage() {
     const c = state.config || {};
     const auto = c.auto_connect_provider || '';
+    const apiBase = (state.status && state.status.server && state.status.server.api_base) || location.origin;
     $('#view').innerHTML = `
       <div class="settings-grid">
-        <section class="card">
-          <div class="card-head">
-            <div><h3 class="card-title">Configurações gerais</h3><p class="card-desc">Salvas em <code>opentik-data/config.json</code> e aplicadas na próxima conexão.</p></div>
-          </div>
-          <form data-form="settings" class="form-grid">
-            <div class="field form-row">
-              <label for="cfg-signer">URL do assinante TikTok (opcional)</label>
-              <input class="input" id="cfg-signer" name="tiktok_signer_url" value="${esc(c.tiktok_signer_url || '')}" placeholder="https://seu-assinante.local/webcast/fetch" autocomplete="off" spellcheck="false">
-              <span class="hint">Endpoint que devolve <code>{ "ws_url": "wss://...", "cookies": "..." }</code>. Sem assinante, o OpenTik tenta o handshake direto do Webcast — que o TikTok costuma recusar.</span>
-            </div>
-            <div class="field form-row">
-              <label for="cfg-ua">User-Agent do TikTok</label>
-              <input class="input" id="cfg-ua" name="tiktok_user_agent" value="${esc(c.tiktok_user_agent || '')}" autocomplete="off" spellcheck="false">
-            </div>
-            <div class="field">
-              <label for="cfg-auto-provider">Auto-conexão ao iniciar</label>
-              <select class="input" id="cfg-auto-provider" name="auto_connect_provider">
-                <option value="" ${auto === '' ? 'selected' : ''}>Desativada</option>
-                <option value="tiktok" ${auto === 'tiktok' ? 'selected' : ''}>TikTok LIVE</option>
-                <option value="relay" ${auto === 'relay' ? 'selected' : ''}>Relay WebSocket</option>
-                <option value="simulator" ${auto === 'simulator' ? 'selected' : ''}>Simulador</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="cfg-auto-channel">Canal da auto-conexão</label>
-              <input class="input" id="cfg-auto-channel" name="auto_connect_channel" value="${esc(c.auto_connect_channel || '')}" placeholder="@seucanal ou ws://..." autocomplete="off" spellcheck="false">
-            </div>
-            <div class="form-row form-actions">
-              <button type="submit" class="btn primary">${icon('check')} Salvar configurações</button>
-              <span class="save-state" id="cfg-saved"></span>
-            </div>
-          </form>
-        </section>
-
-        <div class="settings-stack">
+        <form data-form="settings" class="settings-stack">
           <section class="card">
-            <div class="card-head"><div><h3 class="card-title">Conectar ao TikTok LIVE</h3><p class="card-desc">O protocolo Webcast não é público e muda com o tempo.</p></div></div>
-            <ol class="step-list">
-              <li><span class="step-num">1</span><div><b>Teste primeiro no simulador.</b> Nenhuma credencial é necessária para validar regras, plugins e o player de música.</div></li>
-              <li><span class="step-num">2</span><div><b>Para uma live real</b>, aponte a URL do assinante para um serviço compatível com OpenTik (devolve <code>ws_url</code> e cookies assinados) ou use o provedor <b>Relay WS</b> com um WebSocket que envie eventos em JSON.</div></li>
-              <li><span class="step-num">3</span><div><b>Informe @seucanal</b> (ou o link da live) no Dashboard e clique em Conectar. O OpenTik resolve o <code>room_id</code>, abre o WebSocket, envia heartbeat e reconecta com backoff exponencial.</div></li>
-            </ol>
-            <p class="settings-note" style="margin-top:12px">A disponibilidade do acesso ao TikTok e o uso de assinantes de terceiros são responsabilidade do operador. Veja <code>docs/tiktok-provider.md</code>.</p>
+            <div class="card-head">
+              <div><h3 class="card-title">${esc(t('settings.branding_title'))}</h3><p class="card-desc">${t('settings.branding_desc')}</p></div>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="cfg-language">${esc(t('settings.language'))}</label>
+                <select class="input" id="cfg-language" name="language">${languageOptions(c.language || state.lang)}</select>
+                <span class="hint">${t('settings.language_hint')}</span>
+              </div>
+              <div class="field">
+                <label for="cfg-brand-name">${esc(t('settings.brand_name'))}</label>
+                <input class="input" id="cfg-brand-name" name="brand_name" maxlength="40" value="${esc(c.brand_name || '')}" autocomplete="off">
+                <span class="hint">${esc(t('settings.brand_name_hint'))}</span>
+              </div>
+              <div class="field form-row">
+                <label for="cfg-brand-tagline">${esc(t('settings.brand_tagline'))}</label>
+                <input class="input" id="cfg-brand-tagline" name="brand_tagline" maxlength="80" value="${esc(c.brand_tagline || '')}" autocomplete="off">
+                <span class="hint">${esc(t('settings.brand_tagline_hint'))}</span>
+              </div>
+            </div>
           </section>
 
           <section class="card">
-            <div class="card-head"><div><h3 class="card-title">Endpoints locais</h3><p class="card-desc">Documentação completa em <code>docs/API.md</code>.</p></div></div>
+            <div class="card-head">
+              <div><h3 class="card-title">${esc(t('settings.tiktok_section'))}</h3><p class="card-desc">${esc(t('settings.tiktok_desc'))}</p></div>
+            </div>
+            <div class="form-grid">
+              <div class="field form-row">
+                <label for="cfg-signer">${esc(t('settings.signer'))}</label>
+                <input class="input" id="cfg-signer" name="tiktok_signer_url" value="${esc(c.tiktok_signer_url || '')}" placeholder="${esc(t('settings.signer_placeholder'))}" autocomplete="off" spellcheck="false">
+                <span class="hint">${t('settings.signer_hint')}</span>
+              </div>
+              <div class="field form-row">
+                <label for="cfg-ua">${esc(t('settings.ua'))}</label>
+                <input class="input" id="cfg-ua" name="tiktok_user_agent" value="${esc(c.tiktok_user_agent || '')}" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="field">
+                <label for="cfg-auto-provider">${esc(t('settings.auto_provider'))}</label>
+                <select class="input" id="cfg-auto-provider" name="auto_connect_provider">
+                  <option value="" ${auto === '' ? 'selected' : ''}>${esc(t('settings.auto_disabled'))}</option>
+                  <option value="tiktok" ${auto === 'tiktok' ? 'selected' : ''}>${esc(t('provider.tiktok.label'))}</option>
+                  <option value="relay" ${auto === 'relay' ? 'selected' : ''}>${esc(t('provider.relay.label'))}</option>
+                  <option value="simulator" ${auto === 'simulator' ? 'selected' : ''}>${esc(t('provider.simulator.label'))}</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="cfg-auto-channel">${esc(t('settings.auto_channel'))}</label>
+                <input class="input" id="cfg-auto-channel" name="auto_connect_channel" value="${esc(c.auto_connect_channel || '')}" placeholder="${esc(t('provider.tiktok.placeholder'))}" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="form-row form-actions">
+                <button type="submit" class="btn primary">${icon('check')} ${esc(t('settings.save_config'))}</button>
+                <span class="save-state" id="cfg-saved"></span>
+              </div>
+            </div>
+          </section>
+        </form>
+
+        <div class="settings-stack">
+          <section class="card">
+            <div class="card-head"><div><h3 class="card-title">${esc(t('settings.tiktok_card_title'))}</h3><p class="card-desc">${esc(t('settings.tiktok_card_desc'))}</p></div></div>
+            <ol class="step-list">
+              <li><span class="step-num">1</span><div><b>${esc(t('settings.step1_title'))}</b> ${esc(t('settings.step1_text'))}</div></li>
+              <li><span class="step-num">2</span><div><b>${esc(t('settings.step2_title'))}</b> ${t('settings.step2_text')}</div></li>
+              <li><span class="step-num">3</span><div><b>${esc(t('settings.step3_title'))}</b> ${t('settings.step3_text')}</div></li>
+            </ol>
+            <p class="settings-note" style="margin-top:12px">${t('settings.tiktok_note')}</p>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><div><h3 class="card-title">${esc(t('settings.endpoints_title'))}</h3><p class="card-desc">${t('settings.endpoints_desc')}</p></div></div>
             ${apiEndpointsHTML()}
-            <pre class="code-block" style="margin-top:12px">curl -X POST ${esc((state.status?.server?.api_base) || location.origin)}/api/v1/events/simulate \\
+            <pre class="code-block" style="margin-top:12px">curl -X POST ${esc(apiBase)}/api/v1/events/simulate \\
   -H "Content-Type: application/json" \\
   -d '{"type":"gift","username":"player123","gift_name":"Rose","quantity":5}'</pre>
           </section>
 
           <section class="card">
-            <div class="card-head"><div><h3 class="card-title">Segurança e privacidade</h3></div><span class="badge system">local-first</span></div>
-            <p class="settings-note"><b>Escuta apenas em 127.0.0.1 por padrão.</b> Não há login nem token: qualquer processo local pode chamar a API. Não exponha a porta <code>21213</code> na internet sem colocar um proxy autenticado na frente.</p>
-            <p class="settings-note" style="margin-top:8px"><b>Dados:</b> configurações, regras e playlist ficam em <code>opentik-data/</code>. Eventos e chat ficam só na memória (últimos 500) e não são gravados em disco.</p>
-            <p class="settings-note" style="margin-top:8px"><b>Licença:</b> uso, cópia, estudo e distribuição gratuita permitidos; venda do software ou de réplicas para venda é proibida. Veja <code>LICENSE</code>.</p>
+            <div class="card-head"><div><h3 class="card-title">${esc(t('settings.custom_title'))}</h3><p class="card-desc">${esc(t('settings.custom_desc'))}</p></div></div>
+            <ol class="step-list">
+              <li><span class="step-num">1</span><div>${t('settings.custom_1')}</div></li>
+              <li><span class="step-num">2</span><div>${t('settings.custom_2')}</div></li>
+              <li><span class="step-num">3</span><div>${t('settings.custom_3')}</div></li>
+              <li><span class="step-num">4</span><div>${t('settings.custom_4')}</div></li>
+              <li><span class="step-num">5</span><div>${t('settings.custom_5')}</div></li>
+            </ol>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><div><h3 class="card-title">${esc(t('settings.security_title'))}</h3></div><span class="badge system">${esc(t('settings.security_badge'))}</span></div>
+            <p class="settings-note">${t('settings.security_text')}</p>
+            <p class="settings-note" style="margin-top:8px">${t('settings.data_text')}</p>
+            <p class="settings-note" style="margin-top:8px">${t('settings.license_text')}</p>
           </section>
         </div>
       </div>`;
@@ -1343,6 +1459,7 @@
   }
 
   function renderPage() {
+    if (!state.localeReady) return;
     renderNav();
     updateSidebar();
     updateConnPill();
@@ -1385,7 +1502,7 @@
 
   function onRoute() {
     const page = currentPageFromHash();
-    if (page === state.page) return;
+    if (!state.localeReady || page === state.page) return;
     closeModal();
     state.page = page;
     renderPage();
@@ -1394,7 +1511,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Ações (delegação de eventos)
+  // Ações
   // ---------------------------------------------------------------------------
   async function onClick(ev) {
     const el = ev.target.closest('[data-action]');
@@ -1405,17 +1522,11 @@
         ev.preventDefault();
         await copyText(el.dataset.copy || '', el);
         break;
-      case 'provider':
-        selectProvider(el.dataset.provider);
+      case 'provider': selectProvider(el.dataset.provider); break;
+      case 'connect': await connectOrDisconnect(); break;
+      case 'sim-gift':
+        await simulateEvent({ type: 'gift', username: pickSimUser(), gift_name: el.dataset.gift, quantity: Number(el.dataset.qty || 1) });
         break;
-      case 'connect':
-        await connectOrDisconnect();
-        break;
-      case 'sim-gift': {
-        const payload = { type: 'gift', username: pickSimUser(), gift_name: el.dataset.gift, quantity: Number(el.dataset.qty || 1) };
-        await simulateEvent(payload);
-        break;
-      }
       case 'sim-quick': {
         const kind = el.dataset.kind;
         const user = $('#sim-user') ? currentSimUser() : pickSimUser();
@@ -1441,7 +1552,7 @@
       case 'rule-add-action':
         syncRuleDraftFromForm();
         if (!state.ruleDraft) break;
-        if (state.ruleDraft.actions.length >= 8) { toast('Uma regra pode ter no máximo 8 ações.', 'error'); break; }
+        if (state.ruleDraft.actions.length >= 8) { toast(t('toast.max_actions'), 'error'); break; }
         state.ruleDraft.actions.push({ action: 'spawn', target: '', amount: 1, text: '' });
         renderActionRows();
         break;
@@ -1450,7 +1561,7 @@
         const row = el.closest('[data-action-row]');
         const index = Number(row?.dataset.index);
         if (!state.ruleDraft) break;
-        if (state.ruleDraft.actions.length <= 1) { toast('A regra precisa de pelo menos uma ação.', 'error'); break; }
+        if (state.ruleDraft.actions.length <= 1) { toast(t('toast.min_actions'), 'error'); break; }
         if (Number.isInteger(index)) {
           state.ruleDraft.actions.splice(index, 1);
           renderActionRows();
@@ -1470,7 +1581,7 @@
       case 'music-remove': await removeTrack(el.dataset.id); break;
       case 'music-upload-btn': $('#music-file')?.click(); break;
       case 'music-refresh':
-        try { state.music = await api('/music'); updateMusicUI(); toast('Estado do player atualizado.'); } catch (err) { toast(err.message, 'error'); }
+        try { state.music = await api('/music'); updateMusicUI(); toast(t('music.updated')); } catch (err) { toast(err.message, 'error'); }
         break;
       default: break;
     }
@@ -1498,18 +1609,18 @@
       if (kind === 'gift') {
         const name = ($('#sim-gift-name')?.value || '').trim();
         const qty = Number($('#sim-gift-qty')?.value) || 1;
-        if (!name) { toast('Informe o nome do presente.', 'error'); return; }
-        if (qty < 1) { toast('A quantidade deve ser pelo menos 1.', 'error'); return; }
+        if (!name) { toast(t('sim.err_gift'), 'error'); return; }
+        if (qty < 1) { toast(t('sim.err_qty'), 'error'); return; }
         await simulateEvent({ type: 'gift', username: user, gift_name: name, quantity: qty, combo_completed: !!$('#sim-combo')?.checked });
       } else if (kind === 'chat') {
         const input = $('#sim-chat-input');
         const message = (input?.value || '').trim();
-        if (!message) { toast('Digite uma mensagem para o chat.', 'error'); return; }
+        if (!message) { toast(t('sim.err_chat'), 'error'); return; }
         await simulateEvent({ type: 'chat', username: user, message });
         if (input) input.value = '';
       } else if (kind === 'like') {
         const count = Number($('#sim-like-count')?.value) || 1;
-        if (count < 1) { toast('Informe pelo menos 1 curtida.', 'error'); return; }
+        if (count < 1) { toast(t('sim.err_likes'), 'error'); return; }
         await simulateEvent({ type: 'like', username: user, count });
       } else if (kind === 'viewers') {
         const viewers = Number($('#sim-viewers')?.value) || 0;
@@ -1524,12 +1635,12 @@
     if (form.dataset.form === 'music-add-path') {
       const input = $('#music-path-input');
       const path = (input?.value || '').trim();
-      if (!path) { toast('Informe o caminho de um arquivo de áudio.', 'error'); return; }
+      if (!path) { toast(t('music.need_path'), 'error'); return; }
       try {
         state.music = await api('/music/tracks', { method: 'POST', body: JSON.stringify({ path }) });
         if (input) input.value = '';
         updateMusicUI();
-        toast('Faixa adicionada à playlist.', 'success');
+        toast(t('music.added'), 'success');
       } catch (err) { toast(err.message, 'error'); }
       return;
     }
@@ -1537,16 +1648,29 @@
     if (form.dataset.form === 'settings') {
       const fd = new FormData(form);
       const cfg = {
+        ...state.config,
+        language: String(fd.get('language') || state.lang),
+        brand_name: String(fd.get('brand_name') || '').trim(),
+        brand_tagline: String(fd.get('brand_tagline') || '').trim(),
         tiktok_signer_url: String(fd.get('tiktok_signer_url') || '').trim(),
         tiktok_user_agent: String(fd.get('tiktok_user_agent') || '').trim(),
         auto_connect_provider: String(fd.get('auto_connect_provider') || ''),
         auto_connect_channel: String(fd.get('auto_connect_channel') || '').trim(),
       };
       try {
-        state.config = await api('/config', { method: 'PUT', body: JSON.stringify(cfg) });
-        toast('Configurações salvas.', 'success');
-        const saved = $('#cfg-saved');
-        if (saved) { saved.textContent = 'Salvo agora ✓'; setTimeout(() => { if (saved) saved.textContent = ''; }, 2500); }
+        const saved = await api('/config', { method: 'PUT', body: JSON.stringify(cfg) });
+        const langChanged = saved.language !== state.lang;
+        state.config = saved;
+        if (langChanged) {
+          await loadLocale(saved.language, { render: false });
+          closeModal();
+          renderPage();
+        } else {
+          applyBranding();
+        }
+        toast(t('settings.saved_toast'), 'success');
+        const savedEl = $('#cfg-saved');
+        if (savedEl) { savedEl.textContent = t('settings.saved_now'); setTimeout(() => { const el = $('#cfg-saved'); if (el) el.textContent = ''; }, 2500); }
       } catch (err) { toast(err.message, 'error'); }
       return;
     }
@@ -1554,12 +1678,10 @@
 
   function onChange(ev) {
     const el = ev.target;
+    if (el.id === 'lang-select') { changeLanguage(el.value); return; }
     if (el.matches('[data-rule-toggle]')) { toggleRule(el.dataset.ruleToggle, el.checked); return; }
     if (el.id === 'rule-trigger') { syncRuleDraftFromForm(); updateRuleFormHints(); return; }
-    if (el.id === 'music-enabled') {
-      musicAction(el.checked ? 'enable' : 'disable');
-      return;
-    }
+    if (el.id === 'music-enabled') { musicAction(el.checked ? 'enable' : 'disable'); return; }
     if (el.id === 'music-volume') {
       const pct = Number(el.value) || 0;
       el.style.setProperty('--fill', `${pct}%`);
@@ -1599,7 +1721,7 @@
     }
     el.classList.add('copied');
     setTimeout(() => el.classList.remove('copied'), 1200);
-    toast('Copiado para a área de transferência.', 'success');
+    toast(t('common.copied'), 'success');
   }
 
   function toast(message, kind = 'info') {
@@ -1614,13 +1736,13 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Tick periódico (status, progresso da música, listas)
+  // Tick periódico
   // ---------------------------------------------------------------------------
   async function tick() {
-    if (document.hidden) return;
+    if (document.hidden || !state.localeReady) return;
     tickCount++;
     if (tickCount % 2 === 0) {
-      try { const st = await api('/status'); applyStatus(st); } catch { /* servidor momentaneamente indisponível */ }
+      try { applyStatus(await api('/status')); } catch { /* servidor momentaneamente indisponível */ }
     }
     if (state.page === 'music') {
       try { state.music = await api('/music'); updateMusicUI(); } catch { /* ignora */ }
@@ -1638,32 +1760,38 @@
   // ---------------------------------------------------------------------------
   async function boot() {
     state.page = currentPageFromHash();
-    renderPage();
-    connectWS();
-
     document.addEventListener('click', onClick);
     document.addEventListener('submit', onSubmit);
     document.addEventListener('change', onChange);
     document.addEventListener('input', onInput);
     document.addEventListener('keydown', onKeyDown);
     window.addEventListener('hashchange', onRoute);
+    connectWS();
 
     try {
-      const [status, rules, events, music, config, gifts, viewers] = await Promise.all([
-        api('/status'), api('/rules'), api('/events?limit=500'), api('/music'), api('/config'), api('/gifts'), api('/viewers'),
+      const config = await api('/config');
+      state.config = config;
+      await loadLocale(config.language || 'en', { render: false });
+      const [status, rules, events, music, gifts, viewers] = await Promise.all([
+        api('/status'), api('/rules'), api('/events?limit=500'), api('/music'), api('/gifts'), api('/viewers'),
       ]);
       state.status = status;
       state.rules = rules || [];
       state.events = events || [];
       state.music = music;
-      state.config = config;
       state.gifts = gifts || [];
       state.viewers = viewers || [];
       applyInitialConnection();
     } catch (err) {
-      toast(`Não foi possível carregar os dados iniciais: ${err.message}`, 'error');
+      if (!state.localeReady) {
+        try { await loadLocale('en', { render: false }); } catch { /* sem servidor */ }
+      }
+      toast(t('toast.initial_error', { error: err.message }), 'error');
     }
+    applyBranding();
     renderPage();
+    updateSidebar();
+    if (state.status) { applyStatus(state.status); }
     setInterval(tick, 1000);
   }
 

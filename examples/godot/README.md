@@ -1,41 +1,43 @@
-# Exemplo Godot 4 — OpenTik
+# Godot 4 example — OpenTik
 
-Projeto mínimo que usa o autoload `OpenTik` e o cliente WebSocket do plugin.
+**Languages:** English · [Português (Brasil)](README.pt-BR.md)
 
-## Rodar
+Minimal project that uses the `OpenTik` autoload and the plugin's WebSocket client.
 
-1. Na raiz do repositório, inicie o servidor:
+## Run
+
+1. At the repository root, start the server:
 
    ```bash
    cargo run
    ```
 
-2. Abra a pasta `examples/godot` no **Godot 4.3+** e pressione **F5** (Play).
-3. No jogo de exemplo:
-   - `Espaço` conecta o servidor ao provedor `simulator` (rótulo `godot-example`).
-   - `1` simula um presente **Rose** → regra padrão dispara `spawn slime`.
-   - `2` simula um presente **Lion** → `spawn void_dragon`.
-   - `3` simula o comentário **!fire** → `command fireball`.
-   - `4` simula **100 curtidas** → `heal player 10` (cada 100).
-   - `5` simula um **novo seguidor** → `spawn npc`.
+2. Open the `examples/godot` folder in **Godot 4.3+** and press **F5** (Play).
+3. In the example game:
+   - `Space` connects the server to the `simulator` provider (label `godot-example`).
+   - `1` simulates a **Rose** gift → the default rule fires `spawn slime`.
+   - `2` simulates a **Lion** gift → `spawn void_dragon`.
+   - `3` simulates the comment **!fire** → `command fireball`.
+   - `4` simulates **100 likes** → `heal player 10` (every 100).
+   - `5` simulates a **new follower** → `spawn npc`.
 
-O script `main.gd` escuta `gift_received`, `chat_received`, `follow_received` e `action_received`; o estado do jogo (HP, slimes, chefes, moedas) é alterado pelas **ações das regras** do OpenTik.
+The `main.gd` script listens to `gift_received`, `chat_received`, `follow_received` and `action_received`; the game state (HP, slimes, bosses, coins) is changed by OpenTik's **rule actions**.
 
-## Estrutura
+## Structure
 
-- `addons/opentik/` — cópia do plugin (`../plugins/godot/addons/opentik`). Ao atualizar o plugin, copie a pasta novamente.
-- `project.godot` — registra o autoload `OpenTik` apontando para `res://addons/opentik/livebridge.gd`.
-- `main.gd` — exemplo de uso da API.
+- `addons/opentik/` — copy of the plugin (`../plugins/godot/addons/opentik`). When updating the plugin, copy the folder again.
+- `project.godot` — registers the `OpenTik` autoload pointing to `res://addons/opentik/livebridge.gd`.
+- `main.gd` — example of API usage.
 
-## Nós sem código
+## No-code nodes
 
-Além da API por signals, o plugin inclui nós prontos para arrastar na cena:
+In addition to the signal API, the plugin includes nodes ready to drag into the scene:
 
 - `OpenTikGiftTrigger` (`triggers/gift_trigger.gd`)
 - `OpenTikChatTrigger` (`triggers/chat_trigger.gd`)
 - `OpenTikLikeTrigger` (`triggers/like_trigger.gd`)
 - `OpenTikFollowTrigger` (`triggers/follow_trigger.gd`)
 - `OpenTikActionTrigger` (`triggers/action_trigger.gd`)
-- `OpenTikActionManager` (`live_action_manager.gd`) — encaminha ações para `on_live_action(event)` em qualquer nó.
+- `OpenTikActionManager` (`live_action_manager.gd`) — forwards actions to `on_live_action(event)` on any node.
 
-Mais detalhes em [`../../docs/plugins.md`](../../docs/plugins.md).
+More details in [`../../docs/en/PLUGINS.md`](../../docs/en/PLUGINS.md).

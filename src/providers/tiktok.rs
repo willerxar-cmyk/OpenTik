@@ -108,17 +108,17 @@ async fn resolve_room_id(
         .header("Accept", "text/html,application/xhtml+xml")
         .send()
         .await
-        .map_err(|e| format!("Falha ao consultar a página da live: {e}"))?;
+        .map_err(|e| format!("Failed to fetch the live page: {e}"))?;
     if !resp.status().is_success() {
         return Err(format!(
-            "TikTok respondeu HTTP {} ao buscar a sala de @{unique_id}.",
+            "TikTok returned HTTP {} while looking up @{unique_id}'s room.",
             resp.status()
         ));
     }
     let html = resp
         .text()
         .await
-        .map_err(|e| format!("Falha ao ler a página da live: {e}"))?;
+        .map_err(|e| format!("Failed to read the live page: {e}"))?;
     for marker in ["\"roomId\":\"", "\"roomId\": \"", "\\\"roomId\\\":\\\""] {
         if let Some(pos) = html.find(marker) {
             let rest = &html[pos + marker.len()..];
@@ -129,12 +129,12 @@ async fn resolve_room_id(
         }
     }
     Err(format!(
-        "Não foi possível descobrir a sala de @{unique_id}. O canal está ao vivo? (Se o TikTok bloquear a consulta, informe room_id manualmente.)"
+        "Could not resolve the room for @{unique_id}. Is the channel live? (If TikTok blocks the lookup, provide room_id manually.)"
     ))
 }
 
 fn direct_ws_url(room_id: &str, user_agent: &str) -> String {
-    let mut url = reqwest::Url::parse(WS_HOST).expect("URL Webcast válida");
+    let mut url = reqwest::Url::parse(WS_HOST).expect("valid Webcast URL");
     {
         let mut qp = url.query_pairs_mut();
         let ua = if user_agent.trim().is_empty() {
@@ -201,21 +201,19 @@ async fn resolve_ws_target(
             .header("Accept", "application/json")
             .send()
             .await
-            .map_err(|e| format!("Falha ao chamar o assinante TikTok: {e}"))?;
+            .map_err(|e| format!("Failed to call the TikTok signer: {e}"))?;
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
         if !status.is_success() {
             let snippet: String = body.chars().take(300).collect();
-            return Err(format!(
-                "Assinante TikTok respondeu HTTP {status}: {snippet}"
-            ));
+            return Err(format!("TikTok signer returned HTTP {status}: {snippet}"));
         }
         let json: Value = serde_json::from_str(&body)
-            .map_err(|e| format!("Resposta inválida do assinante TikTok: {e}"))?;
+            .map_err(|e| format!("Invalid TikTok signer response: {e}"))?;
         let ws_url = str_field(&json, &["ws_url", "wsUrl"])
-            .ok_or_else(|| "O assinante não retornou 'ws_url'.".to_string())?;
+            .ok_or_else(|| "The signer did not return 'ws_url'.".to_string())?;
         if !(ws_url.starts_with("wss://") || ws_url.starts_with("ws://")) {
-            return Err("O assinante retornou uma URL de WebSocket inválida.".to_string());
+            return Err("The signer returned an invalid WebSocket URL.".to_string());
         }
         let cookies = str_field(&json, &["cookies", "cookie"]).unwrap_or_default();
         let mut headers = Vec::new();
@@ -263,7 +261,7 @@ fn status_connecting(unique: &str, room_id: &str, reconnects: u32) -> Connection
 pub async fn run(state: AppState, channel: String, room_id_override: Option<String>) {
     let unique = normalize_username(&channel);
     if unique.is_empty() {
-        fail_permanently(&state, "Informe o usuário do TikTok (ex.: @seucanal).");
+        fail_permanently(&state, "Provide the TikTok username (e.g. @yourchannel).");
         return;
     }
 
@@ -273,7 +271,7 @@ pub async fn run(state: AppState, channel: String, room_id_override: Option<Stri
     {
         Ok(c) => c,
         Err(e) => {
-            fail_permanently(&state, &format!("Falha ao criar cliente HTTP: {e}"));
+            fail_permanently(&state, &format!("Failed to create HTTP client: {e}"));
             return;
         }
     };
@@ -301,7 +299,7 @@ pub async fn run(state: AppState, channel: String, room_id_override: Option<Stri
                 st.error = None;
                 state.set_connection(st);
                 let mut ev = LiveEvent::new("system", "tiktok");
-                ev.detail = Some(format!("A live de @{unique} foi encerrada."));
+                ev.detail = Some(format!("The live from @{unique} has ended."));
                 state.ingest(ev);
                 return;
             }
@@ -323,7 +321,7 @@ pub async fn run(state: AppState, channel: String, room_id_override: Option<Stri
                 state.set_connection(st);
 
                 let mut ev = LiveEvent::new("system", "tiktok");
-                ev.detail = Some(format!("Erro TikTok (@{unique}): {err}"));
+                ev.detail = Some(format!("TikTok error (@{unique}): {err}"));
                 state.ingest(ev);
 
                 tokio::time::sleep(Duration::from_secs(backoff_secs)).await;
@@ -355,7 +353,7 @@ async fn connect_once(
         None => resolve_room_id(client, &cfg.tiktok_user_agent, unique).await?,
     };
     if room_id.is_empty() || !room_id.chars().all(|c| c.is_ascii_digit()) {
-        return Err(format!("room_id inválido: '{room_id}'."));
+        return Err(format!("Invalid room_id: '{room_id}'."));
     }
 
     let mut st = state.connection();
@@ -381,13 +379,13 @@ async fn connect_once(
     }
     let request = builder
         .body(())
-        .map_err(|e| format!("Handshake WebSocket inválido: {e}"))?;
+        .map_err(|e| format!("Invalid WebSocket handshake: {e}"))?;
 
     let (ws_stream, _) = tokio_tungstenite::connect_async(request)
         .await
         .map_err(|e| {
             format!(
-                "Não foi possível abrir o WebSocket do TikTok ({e}). O TikTok normalmente exige assinatura: configure um assinante em Configurações."
+                "Could not open the TikTok WebSocket ({e}). TikTok usually requires a signature: configure a signer in Settings."
             )
         })?;
 
@@ -400,7 +398,7 @@ async fn connect_once(
             enter_room_frame(room_i64, enter_unique_id).into(),
         ))
         .await
-        .map_err(|e| format!("Falha ao entrar na sala: {e}"))?;
+        .map_err(|e| format!("Failed to enter the room: {e}"))?;
 
     {
         let mut st = state.connection();
@@ -412,7 +410,7 @@ async fn connect_once(
         state.set_connection(st);
     }
     let mut ev = LiveEvent::new("system", "tiktok");
-    ev.detail = Some(format!("Conectado à live de @{unique} (sala {room_id})."));
+    ev.detail = Some(format!("Connected to @{unique}'s live (room {room_id})."));
     state.ingest(ev);
 
     let mut heartbeat = tokio::time::interval(Duration::from_secs(10));
@@ -429,11 +427,11 @@ async fn connect_once(
                 write
                     .send(Message::Binary(frame.into()))
                     .await
-                    .map_err(|e| format!("Falha no heartbeat: {e}"))?;
+                    .map_err(|e| format!("Heartbeat failed: {e}"))?;
                 if !received_data {
                     if let Some(deadline) = first_frame_deadline {
                         if tokio::time::Instant::now() >= deadline {
-                            return Err("O WebSocket conectou mas o TikTok não enviou dados (assinatura/cookies provavelmente ausentes ou inválidos).".to_string());
+                            return Err("The WebSocket connected but TikTok sent no data (signature/cookies are likely missing or invalid).".to_string());
                         }
                     }
                 }
@@ -464,11 +462,11 @@ async fn connect_once(
                         let _ = write.send(Message::Ping(payload)).await;
                     }
                     Some(Ok(Message::Close(frame))) => {
-                        return Err(format!("O TikTok encerrou a conexão WebSocket ({frame:?})."));
+                        return Err(format!("TikTok closed the WebSocket connection ({frame:?})."));
                     }
                     Some(Ok(_)) => {}
-                    Some(Err(err)) => return Err(format!("Erro no WebSocket do TikTok: {err}")),
-                    None => return Err("Conexão WebSocket encerrada pelo TikTok.".to_string()),
+                    Some(Err(err)) => return Err(format!("TikTok WebSocket error: {err}")),
+                    None => return Err("WebSocket connection closed by TikTok.".to_string()),
                 }
             }
         }

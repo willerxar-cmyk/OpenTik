@@ -15,6 +15,8 @@ O OpenTik foi desenhado para rodar **na máquina do streamer**, escutando apenas
 | Configurações (`config.json`) | Disco (`--data-dir`) | Até serem alteradas/apagadas. |
 | Regras (`rules.json`) | Disco | Até serem alteradas/apagadas. |
 | Playlist e volume (`music.json`) | Disco | Até serem alteradas/apagadas. |
+| Locales personalizados e `custom.css` | Disco (`locales/`, `custom.css`) | Até remoção manual. |
+| Branding e idioma (`language`, `brand_name`, `brand_tagline`) | Disco (`config.json`) | Até serem alterados. |
 | Uploads de música (`music/`) | Disco | Até remoção manual. |
 | Eventos, chat, nomes de usuário, estatísticas, ranking | **Memória apenas** (últimos 500 eventos) | Perdidos ao encerrar/reiniciar. |
 | Cookies de assinante TikTok | Memória, durante a conexão | Descartados ao encerrar a conexão. |
@@ -64,6 +66,8 @@ O OpenTik **não grava histórico de chat nem eventos em disco** por padrão. Co
 ## Limitações e escopo
 
 - Não há criptografia em repouso para configurações/regras/playlist; proteja o sistema de arquivos.
+- Locales personalizados e `custom.css` são confiáveis por definição (são servidos para o próprio painel e podem injetar HTML/estilos). Não copie arquivos de locales ou CSS de terceiros não confiáveis para `opentik-data/`.
+- Arquivos de locale/CSS não têm endpoint de upload; são colocados manualmente na pasta de dados.
 - Não há autenticação, autorização, rate limit HTTP ou logs de auditoria.
 - O canal WebSocket local não usa TLS (`ws://`); o tráfego não sai da máquina.
 - A segurança do protocolo TikTok e do assinante foge ao controle do projeto.

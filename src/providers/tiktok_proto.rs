@@ -277,7 +277,7 @@ pub struct DecodedFrame {
 
 /// Decodifica um WebcastPushFrame, descompactando gzip quando presente.
 pub fn decode_push_frame(bytes: &[u8]) -> Result<DecodedFrame, String> {
-    let frame = PushFrame::decode(bytes).map_err(|e| format!("PushFrame inválido: {e}"))?;
+    let frame = PushFrame::decode(bytes).map_err(|e| format!("Invalid PushFrame: {e}"))?;
     let result = if frame.payload_encoding == "pb" && !frame.payload.is_empty() {
         let payload = if frame.payload.len() > 3
             && frame.payload[0] == 0x1f
@@ -288,14 +288,14 @@ pub fn decode_push_frame(bytes: &[u8]) -> Result<DecodedFrame, String> {
             let mut out = Vec::new();
             decoder
                 .read_to_end(&mut out)
-                .map_err(|e| format!("Falha ao descompactar payload gzip: {e}"))?;
+                .map_err(|e| format!("Failed to decompress gzip payload: {e}"))?;
             out
         } else {
             frame.payload.clone()
         };
         Some(
             ProtoMessageFetchResult::decode(payload.as_slice())
-                .map_err(|e| format!("ProtoMessageFetchResult inválido: {e}"))?,
+                .map_err(|e| format!("Invalid ProtoMessageFetchResult: {e}"))?,
         )
     } else {
         None

@@ -44,25 +44,47 @@ async fn get_json(client: &reqwest::Client, url: String) -> Value {
     res.json().await.unwrap()
 }
 
-async fn recv_until<F>(
-    ws: &mut tokio_tungstenite::WebSocketStream<
+struct TestWs {
+    stream: tokio_tungstenite::WebSocketStream<
         tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
     >,
-    predicate: F,
-) -> Value
-where
-    F: Fn(&Value) -> bool,
-{
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        let incoming = tokio::time::timeout_at(deadline, ws.next())
+    pending: std::collections::VecDeque<Value>,
+}
+
+impl TestWs {
+    async fn connect(url: &str) -> Self {
+        let (stream, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+        Self {
+            stream,
+            pending: std::collections::VecDeque::new(),
+        }
+    }
+
+    async fn send(&mut self, value: Value) {
+        self.stream
+            .send(Message::Text(value.to_string().into()))
             .await
-            .expect("timeout aguardando mensagem WS");
-        let msg = incoming.expect("stream encerrado").expect("erro WS");
-        if let Message::Text(text) = msg {
-            let value: Value = serde_json::from_str(text.as_str()).unwrap();
-            if predicate(&value) {
-                return value;
+            .unwrap();
+    }
+
+    /// Waits for a matching message while keeping unmatched ones for later calls,
+    /// so tests do not depend on whether an `ack` arrives before or after events.
+    async fn recv_until(&mut self, predicate: impl Fn(&Value) -> bool) -> Value {
+        if let Some(pos) = self.pending.iter().position(&predicate) {
+            return self.pending.remove(pos).unwrap();
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let incoming = tokio::time::timeout_at(deadline, self.stream.next())
+                .await
+                .expect("timeout waiting for WS message");
+            let msg = incoming.expect("stream closed").expect("WS error");
+            if let Message::Text(text) = msg {
+                let value: Value = serde_json::from_str(text.as_str()).unwrap();
+                if predicate(&value) {
+                    return value;
+                }
+                self.pending.push_back(value);
             }
         }
     }
@@ -213,9 +235,9 @@ async fn simulation_triggers_actions_and_updates_stats_and_viewers() {
 async fn websocket_sends_hello_broadcasts_events_and_accepts_commands() {
     let srv = spawn_server().await;
     let client = reqwest::Client::new();
-    let (mut ws, _) = tokio_tungstenite::connect_async(&srv.ws).await.unwrap();
+    let mut ws = TestWs::connect(&srv.ws).await;
 
-    let hello = recv_until(&mut ws, |v| v["type"] == "hello").await;
+    let hello = ws.recv_until(|v| v["type"] == "hello").await;
     assert_eq!(hello["data"]["status"]["server"]["name"], "OpenTik");
     assert!(hello["data"]["rules"].as_array().unwrap().len() >= 8);
     assert_eq!(
@@ -223,16 +245,12 @@ async fn websocket_sends_hello_broadcasts_events_and_accepts_commands() {
         0
     );
 
-    ws.send(Message::Text(
-        json!({"type":"ping","data":{"t":123}}).to_string().into(),
-    ))
-    .await
-    .unwrap();
-    let pong = recv_until(&mut ws, |v| v["type"] == "pong").await;
+    ws.send(json!({"type":"ping","data":{"t":123}})).await;
+    let pong = ws.recv_until(|v| v["type"] == "pong").await;
     assert_eq!(pong["data"]["t"], 123);
     assert!(pong["data"]["server_time"].as_u64().unwrap() > 0);
 
-    // Simula via REST e confirma broadcast no WS.
+    // Simulate via REST and confirm the broadcast on WS.
     let res = client
         .post(format!("{}/api/v1/events/simulate", srv.base))
         .json(&json!({"type":"gift","username":"wsuser","gift_name":"Lion","quantity":1}))
@@ -240,51 +258,38 @@ async fn websocket_sends_hello_broadcasts_events_and_accepts_commands() {
         .await
         .unwrap();
     assert_eq!(res.status(), 200);
-    let gift = recv_until(&mut ws, |v| {
-        v["type"] == "event" && v["data"]["type"] == "gift"
-    })
-    .await;
+    let gift = ws
+        .recv_until(|v| v["type"] == "event" && v["data"]["type"] == "gift")
+        .await;
     assert_eq!(gift["data"]["username"], "wsuser");
     assert_eq!(gift["data"]["gift_name"], "Lion");
-    let action = recv_until(&mut ws, |v| {
-        v["type"] == "event"
-            && v["data"]["type"] == "action"
-            && v["data"]["target"] == "void_dragon"
-    })
-    .await;
+    let action = ws
+        .recv_until(|v| {
+            v["type"] == "event"
+                && v["data"]["type"] == "action"
+                && v["data"]["target"] == "void_dragon"
+        })
+        .await;
     assert_eq!(action["data"]["source"], "rule");
 
-    // Simula pelo próprio WebSocket e recebe ack.
-    ws.send(Message::Text(
-        json!({"type":"simulate","data":{"type":"follow","username":"wsfollower"}})
-            .to_string()
-            .into(),
-    ))
-    .await
-    .unwrap();
-    let ack = recv_until(&mut ws, |v| {
-        v["type"] == "ack" && v["data"]["command"] == "simulate"
-    })
-    .await;
+    // Simulate through the WebSocket itself and receive the ack + broadcast events.
+    ws.send(json!({"type":"simulate","data":{"type":"follow","username":"wsfollower"}}))
+        .await;
+    let ack = ws
+        .recv_until(|v| v["type"] == "ack" && v["data"]["command"] == "simulate")
+        .await;
     assert_eq!(ack["data"]["ok"], true);
-    let follow = recv_until(&mut ws, |v| {
-        v["type"] == "event" && v["data"]["type"] == "follow"
-    })
-    .await;
+    let follow = ws
+        .recv_until(|v| v["type"] == "event" && v["data"]["type"] == "follow")
+        .await;
     assert_eq!(follow["data"]["username"], "wsfollower");
 
-    // Comando inválido devolve erro no ack.
-    ws.send(Message::Text(
-        json!({"type":"connect","data":{"provider":"relay","channel":"http://bad"}})
-            .to_string()
-            .into(),
-    ))
-    .await
-    .unwrap();
-    let bad = recv_until(&mut ws, |v| {
-        v["type"] == "ack" && v["data"]["command"] == "connect"
-    })
-    .await;
+    // Invalid command returns an error ack.
+    ws.send(json!({"type":"connect","data":{"provider":"relay","channel":"http://bad"}}))
+        .await;
+    let bad = ws
+        .recv_until(|v| v["type"] == "ack" && v["data"]["command"] == "connect")
+        .await;
     assert_eq!(bad["data"]["ok"], false);
 }
 
@@ -420,6 +425,9 @@ async fn config_and_connection_simulator() {
 
     let cfg = get_json(&client, format!("{}/api/v1/config", srv.base)).await;
     assert_eq!(cfg["auto_connect_provider"], "");
+    assert_eq!(cfg["language"], "en");
+    assert_eq!(cfg["brand_name"], "OpenTik");
+    assert_eq!(cfg["brand_tagline"], "Live Interaction Engine");
 
     let bad = client
         .put(format!("{}/api/v1/config", srv.base))
@@ -665,4 +673,119 @@ async fn relay_provider_ingests_tikfinity_style_websocket_events() {
         .unwrap();
     assert_eq!(off["state"], "disconnected");
     relay_task.abort();
+}
+
+#[tokio::test]
+async fn i18n_branding_custom_locale_and_custom_css() {
+    let srv = spawn_server().await;
+    let client = reqwest::Client::new();
+
+    // Built-in locales.
+    let list = get_json(&client, format!("{}/api/v1/i18n", srv.base)).await;
+    assert_eq!(list["default"], "en");
+    let languages = list["languages"].as_array().unwrap();
+    assert!(languages
+        .iter()
+        .any(|l| l["code"] == "en" && l["builtin"] == true));
+    assert!(languages
+        .iter()
+        .any(|l| l["code"] == "pt-BR" && l["label"] == "Português (Brasil)"));
+
+    let en = get_json(&client, format!("{}/api/v1/i18n/en", srv.base)).await;
+    assert_eq!(en["nav.dashboard"], "Dashboard");
+    assert_eq!(en["rules.action.spawn"], "Spawn");
+    let pt = get_json(&client, format!("{}/api/v1/i18n/pt-BR", srv.base)).await;
+    assert_eq!(pt["nav.dashboard"], "Dashboard");
+    assert_eq!(pt["rules.action.spawn"], "Invocar");
+    assert_eq!(pt["_meta.label"], "Português (Brasil)");
+
+    // Unknown locale falls back to English; invalid code is rejected.
+    let fallback = get_json(&client, format!("{}/api/v1/i18n/xx-unknown", srv.base)).await;
+    assert_eq!(fallback["rules.action.spawn"], "Spawn");
+    let invalid = client
+        .get(format!("{}/api/v1/i18n/..%2Fetc", srv.base))
+        .send()
+        .await
+        .unwrap();
+    assert!(invalid.status().is_client_error() || invalid.status() == 404);
+
+    // Custom locale in data dir (nested + flat keys merged over English).
+    std::fs::create_dir_all(srv.dir.join("locales")).unwrap();
+    std::fs::write(
+        srv.dir.join("locales/xx-demo.json"),
+        r#"{ "_meta": { "label": "Demo" }, "nav": { "dashboard": "Panel" }, "top.settings": "Setup" }"#,
+    )
+    .unwrap();
+    let list = get_json(&client, format!("{}/api/v1/i18n", srv.base)).await;
+    assert!(list["languages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|l| l["code"] == "xx-demo" && l["label"] == "Demo" && l["builtin"] == false));
+    let demo = get_json(&client, format!("{}/api/v1/i18n/xx-demo", srv.base)).await;
+    assert_eq!(demo["nav.dashboard"], "Panel");
+    assert_eq!(demo["top.settings"], "Setup");
+    assert_eq!(demo["nav.music"], "Music");
+
+    // Custom CSS hook.
+    let no_css = client
+        .get(format!("{}/custom.css", srv.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(no_css.status(), 404);
+    std::fs::write(
+        srv.dir.join("custom.css"),
+        ".brand-mark { box-shadow: 0 0 0 2px #3ee6c4; }",
+    )
+    .unwrap();
+    let css = client
+        .get(format!("{}/custom.css", srv.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(css.status(), 200);
+    assert!(css.text().await.unwrap().contains("box-shadow"));
+
+    // Branding + language through config.
+    let saved: Value = client
+        .put(format!("{}/api/v1/config", srv.base))
+        .json(&json!({
+            "language": "pt-BR",
+            "brand_name": "LiveQuest Engine",
+            "brand_tagline": "Motor de lives",
+            "tiktok_signer_url": "",
+            "tiktok_user_agent": "UA/1.0",
+            "auto_connect_provider": "",
+            "auto_connect_channel": ""
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(saved["language"], "pt-BR");
+    assert_eq!(saved["brand_name"], "LiveQuest Engine");
+
+    let health = get_json(&client, format!("{}/api/v1/health", srv.base)).await;
+    assert_eq!(health["name"], "LiveQuest Engine");
+    let status = get_json(&client, format!("{}/api/v1/status", srv.base)).await;
+    assert_eq!(status["server"]["name"], "LiveQuest Engine");
+
+    // Invalid language / too-long branding are rejected.
+    let bad_lang = client
+        .put(format!("{}/api/v1/config", srv.base))
+        .json(&json!({ "language": "xx-nope", "brand_name": "X", "brand_tagline": "Y" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_lang.status(), 400);
+    let bad_brand = client
+        .put(format!("{}/api/v1/config", srv.base))
+        .json(&json!({ "language": "en", "brand_name": "x".repeat(41), "brand_tagline": "ok" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_brand.status(), 400);
 }

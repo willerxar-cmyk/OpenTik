@@ -105,7 +105,7 @@ curl -X POST http://127.0.0.1:21213/api/v1/music/action -H "Content-Type: applic
 - A decodificação depende dos codecs habilitados no build (`mp3`, `wav`, `flac`, `vorbis`); MP4/AAC e outros formatos não são aceitos.
 - O player usa o dispositivo padrão do sistema no momento em que o servidor inicia; trocar de saída de áudio exige reiniciar o OpenTik.
 - Em servidores sem saída de áudio (headless/CI), o player funciona apenas como playlist.
-- O controle remoto via API não tem autenticação; qualquer processo local pode trocar faixas (veja `docs/SEGURANCA_PRIVACIDADE.md`).
+- O controle remoto via API não tem autenticação; qualquer processo local pode trocar faixas (veja `docs/pt-BR/SECURITY_PRIVACY.md`).
 
 ## Solução de problemas
 

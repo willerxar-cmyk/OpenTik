@@ -99,7 +99,7 @@ impl MusicController {
             }
         };
         if let Err(err) = write_json_atomic(&self.inner.persist_path, &snapshot) {
-            tracing::warn!("Falha ao salvar music.json: {err}");
+            tracing::warn!("Failed to save music.json: {err}");
         }
     }
 
@@ -143,10 +143,10 @@ impl MusicController {
             "play" => {
                 let st = self.state();
                 let idx = index.or(st.current_index).ok_or_else(|| {
-                    "Informe o índice da faixa ou adicione faixas à playlist.".to_string()
+                    "Provide the track index or add tracks to the playlist.".to_string()
                 })?;
                 if idx >= st.playlist.len() {
-                    return Err(format!("Índice de faixa inválido: {idx}."));
+                    return Err(format!("Invalid track index: {idx}."));
                 }
                 {
                     let mut st = self.inner.state.lock().unwrap();
@@ -169,7 +169,7 @@ impl MusicController {
             "resume" => {
                 let mut st = self.inner.state.lock().unwrap();
                 if st.current_index.is_none() {
-                    return Err("Nenhuma faixa selecionada para retomar.".to_string());
+                    return Err("No track selected to resume.".to_string());
                 }
                 st.enabled = true;
                 st.playing = true;
@@ -188,14 +188,14 @@ impl MusicController {
                     let idx = index.or(st.current_index).unwrap_or(0);
                     self.action("play", Some(idx))
                 } else {
-                    Err("A playlist está vazia.".to_string())
+                    Err("The playlist is empty.".to_string())
                 }
             }
             "next" | "prev" => {
                 let st = self.state();
                 let len = st.playlist.len();
                 if len == 0 {
-                    return Err("A playlist está vazia.".to_string());
+                    return Err("The playlist is empty.".to_string());
                 }
                 let action_name = action.trim().to_ascii_lowercase();
                 let cur =
@@ -226,7 +226,7 @@ impl MusicController {
                 self.set_enabled(false);
                 Ok(self.state())
             }
-            other => Err(format!("Ação de música desconhecida: '{other}'.")),
+            other => Err(format!("Unknown music action: '{other}'.")),
         }
     }
 
@@ -237,23 +237,23 @@ impl MusicController {
         source: &str,
     ) -> Result<MusicState, String> {
         if !path.is_file() {
-            return Err(format!("Arquivo não encontrado: {}", path.display()));
+            return Err(format!("File not found: {}", path.display()));
         }
         let ext = extension_of(path);
         if !ALLOWED_EXTS.contains(&ext.as_str()) {
             return Err(format!(
-                "Formato '.{ext}' não suportado. Use: {}.",
+                "Unsupported format '.{ext}'. Use: {}.",
                 ALLOWED_EXTS.join(", ")
             ));
         }
-        let abs = std::path::absolute(path).map_err(|e| format!("Caminho inválido: {e}"))?;
+        let abs = std::path::absolute(path).map_err(|e| format!("Invalid path: {e}"))?;
         let title = title
             .map(|t| t.trim().to_string())
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| {
                 abs.file_stem()
                     .and_then(|s| s.to_str())
-                    .unwrap_or("Faixa")
+                    .unwrap_or("Track")
                     .to_string()
             });
         let track = MusicTrack {
@@ -274,30 +274,30 @@ impl MusicController {
 
     pub fn import_upload(&self, original_name: &str, bytes: &[u8]) -> Result<MusicState, String> {
         if bytes.is_empty() {
-            return Err("Arquivo vazio.".to_string());
+            return Err("Empty file.".to_string());
         }
         if bytes.len() > MAX_UPLOAD_BYTES {
-            return Err("Arquivo maior que 200 MB.".to_string());
+            return Err("File larger than 200 MB.".to_string());
         }
         let path = Path::new(original_name);
         let ext = extension_of(path);
         if !ALLOWED_EXTS.contains(&ext.as_str()) {
             return Err(format!(
-                "Formato '.{ext}' não suportado. Use: {}.",
+                "Unsupported format '.{ext}'. Use: {}.",
                 ALLOWED_EXTS.join(", ")
             ));
         }
-        let stem = sanitize_stem(path.file_stem().and_then(|s| s.to_str()).unwrap_or("faixa"));
+        let stem = sanitize_stem(path.file_stem().and_then(|s| s.to_str()).unwrap_or("track"));
         let short = uuid::Uuid::new_v4().simple().to_string();
         let dest = self
             .inner
             .uploads_dir
             .join(format!("{}_{}.{}", &short[..8], stem, ext));
-        fs::write(&dest, bytes).map_err(|e| format!("Falha ao salvar upload: {e}"))?;
+        fs::write(&dest, bytes).map_err(|e| format!("Failed to save upload: {e}"))?;
         let title = path
             .file_stem()
             .and_then(|s| s.to_str())
-            .unwrap_or("Faixa")
+            .unwrap_or("Track")
             .to_string();
         self.add_track(&dest, Some(title), "upload")
     }
@@ -307,7 +307,7 @@ impl MusicController {
         {
             let mut st = self.inner.state.lock().unwrap();
             let Some(pos) = st.playlist.iter().position(|t| t.id == id) else {
-                return Err("Faixa não encontrada.".to_string());
+                return Err("Track not found.".to_string());
             };
             st.playlist.remove(pos);
             match st.current_index {
@@ -356,7 +356,7 @@ fn sanitize_stem(input: &str) -> String {
         .take(60)
         .collect();
     if cleaned.is_empty() {
-        "faixa".to_string()
+        "track".to_string()
     } else {
         cleaned
     }
@@ -383,10 +383,10 @@ fn start_track(inner: &MusicInner, player: &Player, index: usize) {
 
     player.stop();
     let decoded = File::open(&track.path)
-        .map_err(|e| format!("Não foi possível abrir '{}': {e}", track.path))
+        .map_err(|e| format!("Could not open '{}': {e}", track.path))
         .and_then(|file| {
             Decoder::try_from(file)
-                .map_err(|e| format!("Formato não suportado em '{}': {e}", track.title))
+                .map_err(|e| format!("Unsupported format in '{}': {e}", track.title))
         });
 
     match decoded {
@@ -436,7 +436,7 @@ fn audio_thread(inner: Arc<MusicInner>, rx: mpsc::Receiver<AudioCmd>) {
         Err(err) => {
             let mut st = inner.state.lock().unwrap();
             st.audio_available = false;
-            st.error = Some(format!("Áudio indisponível: {err}"));
+            st.error = Some(format!("Audio unavailable: {err}"));
         }
     }
 
@@ -463,7 +463,7 @@ fn audio_thread(inner: Arc<MusicInner>, rx: mpsc::Receiver<AudioCmd>) {
                     st.playing = false;
                     st.paused = false;
                     st.error = Some(
-                        "Nenhum dispositivo de áudio disponível. A playlist continua salva para uso posterior."
+                        "No audio device available. The playlist is still saved for later use."
                             .to_string(),
                     );
                     drop(st);
@@ -550,7 +550,7 @@ mod tests {
             sanitize_stem("Minha Música (final)!"),
             "Minha_M_sica__final__"
         );
-        assert_eq!(sanitize_stem(""), "faixa");
+        assert_eq!(sanitize_stem(""), "track");
         assert_eq!(extension_of(Path::new("Track.MP3")), "mp3");
         assert_eq!(extension_of(Path::new("sem_extensao")), "");
     }
@@ -561,7 +561,7 @@ mod tests {
         let (tx, _rx) = broadcast::channel(8);
         let ctrl = MusicController::new(dir.clone(), tx);
         let err = ctrl.import_upload("malware.exe", b"nope").unwrap_err();
-        assert!(err.contains("não suportado"));
+        assert!(err.contains("Unsupported format"));
         let ok = ctrl.import_upload("vazio.mp3", b"");
         assert!(ok.is_err());
         // Um MP3 mínimo inválido é aceito na playlist; o decoder falha só ao tocar.

@@ -291,9 +291,24 @@ pub struct StatusResponse {
     pub stats: Stats,
 }
 
+/// Presente adicional definido pelo usuário em `opentik-data/gifts.json`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GiftPreset {
+    #[serde(default)]
+    pub id: i64,
+    pub name: String,
+    #[serde(default)]
+    pub diamonds: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// Idioma da interface (`en` padrão, `pt-BR` ou qualquer locale em `opentik-data/locales`).
+    pub language: String,
+    /// Nome exibido no painel/estúdio/health; personalize à vontade.
+    pub brand_name: String,
+    pub brand_tagline: String,
     /// Endpoint HTTP opcional que devolve `{ "ws_url": "wss://..." }` assinado.
     pub tiktok_signer_url: String,
     pub tiktok_user_agent: String,
@@ -304,6 +319,9 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            language: crate::i18n::DEFAULT_LANGUAGE.to_string(),
+            brand_name: APP_NAME.to_string(),
+            brand_tagline: "Live Interaction Engine".to_string(),
             tiktok_signer_url: String::new(),
             tiktok_user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36".to_string(),
             auto_connect_provider: String::new(),

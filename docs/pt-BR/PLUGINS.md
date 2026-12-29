@@ -40,8 +40,8 @@ OpenTik.reconnect_interval = 2.0
 OpenTik.log_events = false
 
 # Métodos
-OpenTik.connect_channel("tiktok", "@daybelow_live")          # provider: tiktok | simulator | relay
-OpenTik.connect_channel("tiktok", "@daybelow_live", "1234")  # room_id opcional
+OpenTik.connect_channel("tiktok", "@seucanal")          # provider: tiktok | simulator | relay
+OpenTik.connect_channel("tiktok", "@seucanal", "1234")  # room_id opcional
 OpenTik.connect_channel("simulator", "godot-teste")
 OpenTik.connect_channel("relay", "ws://127.0.0.1:9000")
 OpenTik.disconnect_channel()
@@ -73,7 +73,7 @@ func _ready() -> void:
     OpenTik.chat_received.connect(_on_chat)
     OpenTik.follow_received.connect(_on_follow)
     OpenTik.action_received.connect(_on_action)
-    OpenTik.connect_channel("tiktok", "@daybelow_live")
+    OpenTik.connect_channel("tiktok", "@seucanal")
 
 func _on_gift(event: Dictionary) -> void:
     if event.get("gift_name", "") == "Lion":
@@ -164,7 +164,7 @@ Métodos:
 ```csharp
 client.Connect();
 client.Disconnect();
-client.ConnectChannel("tiktok", "@daybelow_live");           // roomId opcional: 3º parâmetro
+client.ConnectChannel("tiktok", "@seucanal");           // roomId opcional: 3º parâmetro
 client.ConnectChannel("simulator", "unity-demo");
 client.ConnectChannel("relay", "ws://127.0.0.1:9000");
 client.DisconnectChannel();

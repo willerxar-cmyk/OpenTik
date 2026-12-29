@@ -1,5 +1,6 @@
 //! Estado central do OpenTik: eventos, estatísticas, regras, plateia e sessões.
 
+use crate::i18n::{I18n, DEFAULT_LANGUAGE};
 use crate::model::*;
 use crate::music::MusicController;
 use crate::providers::{relay, tiktok};
@@ -74,6 +75,7 @@ struct Inner {
     provider: Mutex<Option<JoinHandle<()>>>,
     tx: broadcast::Sender<ServerMessage>,
     music: MusicController,
+    i18n: I18n,
     bind_host: String,
     bind_port: Mutex<u16>,
     started_at: u64,
@@ -118,27 +120,75 @@ fn preset_gifts() -> Vec<GiftInfo> {
 impl AppState {
     pub fn new(data_dir: PathBuf, bind_host: impl Into<String>, bind_port: u16) -> Self {
         let _ = std::fs::create_dir_all(&data_dir);
+        let i18n = I18n::new(data_dir.clone());
 
         let config_path = data_dir.join("config.json");
-        let config: Config = read_json(&config_path).unwrap_or_default();
+        let mut config: Config = read_json(&config_path).unwrap_or_default();
+        // Configs antigas ou locales removidos: cai para o idioma padrão.
+        config.language = config.language.trim().to_string();
+        if !i18n.has(&config.language) {
+            config.language = DEFAULT_LANGUAGE.to_string();
+        }
+        config.brand_name = config.brand_name.trim().to_string();
+        if config.brand_name.is_empty() {
+            config.brand_name = APP_NAME.to_string();
+        }
+        config.brand_tagline = config.brand_tagline.trim().to_string();
+        if config.brand_tagline.is_empty() {
+            config.brand_tagline = Config::default().brand_tagline;
+        }
 
         let rules_path = data_dir.join("rules.json");
+        let custom_rules_path = data_dir.join("rules.default.json");
         let rules = match read_json::<Vec<Rule>>(&rules_path) {
             Some(loaded) => loaded
                 .into_iter()
                 .filter_map(|r| normalize_rule(r).ok())
                 .collect::<Vec<_>>(),
             None => {
-                let defaults = default_rules();
+                let defaults = match read_json::<Vec<Rule>>(&custom_rules_path) {
+                    Some(loaded) => {
+                        let normalized: Vec<Rule> = loaded
+                            .into_iter()
+                            .filter_map(|r| normalize_rule(r).ok())
+                            .collect();
+                        if normalized.is_empty() {
+                            default_rules()
+                        } else {
+                            normalized
+                        }
+                    }
+                    None => default_rules(),
+                };
                 let _ = write_json_atomic(&rules_path, &defaults);
                 defaults
             }
         };
 
-        let gifts = preset_gifts()
+        let mut gift_map: HashMap<String, GiftInfo> = preset_gifts()
             .into_iter()
             .map(|g| (g.name.to_ascii_lowercase(), g))
             .collect();
+        // Presentes personalizados: `opentik-data/gifts.json` sobrescreve ou estende os presets.
+        if let Some(custom_gifts) = read_json::<Vec<GiftPreset>>(&data_dir.join("gifts.json")) {
+            for preset in custom_gifts {
+                let name = preset.name.trim().to_string();
+                if name.is_empty() || name.chars().count() > 80 || preset.diamonds < 0 {
+                    continue;
+                }
+                gift_map.insert(
+                    name.to_ascii_lowercase(),
+                    GiftInfo {
+                        id: preset.id,
+                        name,
+                        diamonds: preset.diamonds,
+                        count: 0,
+                        source: "custom".to_string(),
+                    },
+                );
+            }
+        }
+        let gifts = gift_map;
 
         let (tx, _) = broadcast::channel::<ServerMessage>(2048);
         let music = MusicController::new(data_dir.clone(), tx.clone());
@@ -158,6 +208,7 @@ impl AppState {
             provider: Mutex::new(None),
             tx,
             music,
+            i18n,
             bind_host: bind_host.into(),
             bind_port: Mutex::new(bind_port),
             started_at: now_ms(),
@@ -180,6 +231,20 @@ impl AppState {
         &self.inner.music
     }
 
+    pub fn i18n(&self) -> &I18n {
+        &self.inner.i18n
+    }
+
+    /// Nome de marca configurável (padrão `OpenTik`).
+    pub fn brand_name(&self) -> String {
+        let cfg = self.inner.config.read().unwrap();
+        if cfg.brand_name.trim().is_empty() {
+            APP_NAME.to_string()
+        } else {
+            cfg.brand_name.clone()
+        }
+    }
+
     pub fn subscribe(&self) -> broadcast::Receiver<ServerMessage> {
         self.inner.tx.subscribe()
     }
@@ -193,6 +258,30 @@ impl AppState {
     }
 
     pub fn update_config(&self, mut cfg: Config) -> Result<Config, String> {
+        cfg.language = cfg.language.trim().to_string();
+        if cfg.language.is_empty() {
+            cfg.language = DEFAULT_LANGUAGE.to_string();
+        }
+        if !self.inner.i18n.has(&cfg.language) {
+            return Err(format!(
+                "Language '{}' is not available. Add opentik-data/locales/{}.json or choose an available language.",
+                cfg.language, cfg.language
+            ));
+        }
+        cfg.brand_name = cfg.brand_name.trim().to_string();
+        if cfg.brand_name.is_empty() {
+            cfg.brand_name = APP_NAME.to_string();
+        }
+        if cfg.brand_name.chars().count() > 40 {
+            return Err("brand_name must be at most 40 characters.".to_string());
+        }
+        cfg.brand_tagline = cfg.brand_tagline.trim().to_string();
+        if cfg.brand_tagline.is_empty() {
+            cfg.brand_tagline = Config::default().brand_tagline;
+        }
+        if cfg.brand_tagline.chars().count() > 80 {
+            return Err("brand_tagline must be at most 80 characters.".to_string());
+        }
         cfg.tiktok_signer_url = cfg.tiktok_signer_url.trim().to_string();
         cfg.tiktok_user_agent = cfg.tiktok_user_agent.trim().to_string();
         cfg.auto_connect_provider = cfg.auto_connect_provider.trim().to_ascii_lowercase();
@@ -202,30 +291,30 @@ impl AppState {
             || cfg.tiktok_signer_url.starts_with("http://")
             || cfg.tiktok_signer_url.starts_with("https://"))
         {
-            return Err("tiktok_signer_url deve começar com http:// ou https://.".to_string());
+            return Err("tiktok_signer_url must start with http:// or https://.".to_string());
         }
         if cfg.tiktok_signer_url.len() > 500 || cfg.tiktok_user_agent.len() > 500 {
-            return Err("URL do assinante ou User-Agent muito longo.".to_string());
+            return Err("Signer URL or User-Agent is too long.".to_string());
         }
         if !cfg.auto_connect_provider.is_empty() {
             if !PROVIDERS.contains(&cfg.auto_connect_provider.as_str()) {
                 return Err(format!(
-                    "Provedor de auto-conexão inválido. Use: {}.",
+                    "Invalid auto-connect provider. Use: {}.",
                     PROVIDERS.join(", ")
                 ));
             }
             if cfg.auto_connect_channel.is_empty() {
-                return Err("Informe o canal da auto-conexão.".to_string());
+                return Err("Provide the auto-connect channel.".to_string());
             }
             if cfg.auto_connect_provider == "relay"
                 && !(cfg.auto_connect_channel.starts_with("ws://")
                     || cfg.auto_connect_channel.starts_with("wss://"))
             {
-                return Err("O canal do relay deve ser uma URL ws:// ou wss://.".to_string());
+                return Err("The relay channel must be a ws:// or wss:// URL.".to_string());
             }
         }
         write_json_atomic(&self.inner.data_dir.join("config.json"), &cfg)
-            .map_err(|e| format!("Falha ao salvar config.json: {e}"))?;
+            .map_err(|e| format!("Failed to save config.json: {e}"))?;
         *self.inner.config.write().unwrap() = cfg.clone();
         Ok(cfg)
     }
@@ -244,7 +333,7 @@ impl AppState {
         let port = *self.inner.bind_port.lock().unwrap();
         let api_base = format!("http://{display_host}:{port}");
         ServerInfo {
-            name: APP_NAME.to_string(),
+            name: self.brand_name(),
             version: VERSION.to_string(),
             api_base: api_base.clone(),
             ws_url: format!("ws://{display_host}:{port}/ws"),
@@ -311,7 +400,7 @@ impl AppState {
 
     fn save_rules(&self, rules: &[Rule]) -> Result<(), String> {
         write_json_atomic(&self.inner.data_dir.join("rules.json"), &rules)
-            .map_err(|e| format!("Falha ao salvar rules.json: {e}"))
+            .map_err(|e| format!("Failed to save rules.json: {e}"))
     }
 
     pub fn add_rule(&self, rule: Rule) -> Result<Rule, String> {
@@ -334,7 +423,7 @@ impl AppState {
         let snapshot = {
             let mut rules = self.inner.rules.write().unwrap();
             let Some(slot) = rules.iter_mut().find(|r| r.id == id) else {
-                return Err("Regra não encontrada.".to_string());
+                return Err("Rule not found.".to_string());
             };
             *slot = rule.clone();
             rules.clone()
@@ -352,7 +441,7 @@ impl AppState {
             let before = rules.len();
             rules.retain(|r| r.id != id);
             if rules.len() == before {
-                return Err("Regra não encontrada.".to_string());
+                return Err("Rule not found.".to_string());
             }
             rules.clone()
         };
@@ -436,7 +525,7 @@ impl AppState {
             .trim()
             .to_ascii_lowercase();
         if kind.is_empty() {
-            return Err("Informe o tipo do evento (gift, chat, like, follow, share, subscribe, join, viewer_count).".to_string());
+            return Err("Provide the event type (gift, chat, like, follow, share, subscribe, join, viewer_count).".to_string());
         }
         if ![
             "gift",
@@ -450,7 +539,7 @@ impl AppState {
         ]
         .contains(&kind.as_str())
         {
-            return Err(format!("Tipo de evento não simulável: '{kind}'."));
+            return Err(format!("Event type cannot be simulated: '{kind}'."));
         }
 
         let source = req
@@ -504,11 +593,11 @@ impl AppState {
                     .unwrap_or("")
                     .to_string();
                 if name.is_empty() {
-                    return Err("Informe o nome do presente (gift_name).".to_string());
+                    return Err("Provide the gift name (gift_name).".to_string());
                 }
                 let quantity = req.quantity.unwrap_or(1);
                 if !(1..=100_000).contains(&quantity) {
-                    return Err("quantity deve estar entre 1 e 100.000.".to_string());
+                    return Err("quantity must be between 1 and 100,000.".to_string());
                 }
                 let preset = self
                     .inner
@@ -537,14 +626,14 @@ impl AppState {
             "chat" => {
                 let message = req.message.unwrap_or_default();
                 if message.trim().is_empty() {
-                    return Err("Informe a mensagem do chat (message).".to_string());
+                    return Err("Provide the chat message (message).".to_string());
                 }
                 ev.message = Some(message.chars().take(500).collect());
             }
             "like" => {
                 let count = req.count.unwrap_or(1);
                 if !(1..=1_000_000).contains(&count) {
-                    return Err("count deve estar entre 1 e 1.000.000.".to_string());
+                    return Err("count must be between 1 and 1,000,000.".to_string());
                 }
                 ev.count = Some(count);
             }
@@ -554,7 +643,7 @@ impl AppState {
             "viewer_count" => {
                 let viewers = req.viewers.unwrap_or(0);
                 if viewers < 0 {
-                    return Err("viewers não pode ser negativo.".to_string());
+                    return Err("viewers cannot be negative.".to_string());
                 }
                 ev.viewers = Some(viewers);
                 ev.total_viewers = Some(req.total_viewers.unwrap_or(viewers).max(viewers));
@@ -866,7 +955,7 @@ impl AppState {
         let channel = channel.trim().to_string();
         if !PROVIDERS.contains(&provider.as_str()) {
             return Err(format!(
-                "Provedor inválido '{provider}'. Use: {}.",
+                "Invalid provider '{provider}'. Use: {}.",
                 PROVIDERS.join(", ")
             ));
         }
@@ -889,21 +978,20 @@ impl AppState {
             };
             self.set_connection(status.clone());
             let mut ev = LiveEvent::new("system", "simulator");
-            ev.detail = Some(
-                "Modo simulador ativo. Nenhuma conexão real com o TikTok foi aberta.".to_string(),
-            );
+            ev.detail =
+                Some("Simulator mode active. No real TikTok connection was opened.".to_string());
             self.ingest(ev);
             return Ok(status);
         }
 
         if channel.is_empty() {
             return Err(
-                "Informe o canal (ex.: @seucanal no TikTok ou a URL de um relay).".to_string(),
+                "Provide the channel (e.g. @yourchannel on TikTok or a relay URL).".to_string(),
             );
         }
         if provider == "relay" && !(channel.starts_with("ws://") || channel.starts_with("wss://")) {
             return Err(
-                "Para o provedor relay, o canal deve ser uma URL ws:// ou wss://.".to_string(),
+                "For the relay provider, the channel must be a ws:// or wss:// URL.".to_string(),
             );
         }
 
@@ -947,9 +1035,9 @@ impl AppState {
         };
         let mut ev = LiveEvent::new("system", &source);
         ev.detail = Some(if previous.provider.is_empty() {
-            "Nenhuma conexão ativa.".to_string()
+            "No active connection.".to_string()
         } else {
-            format!("Conexão com {} encerrada.", previous.provider)
+            format!("Connection to {} closed.", previous.provider)
         });
         self.ingest(ev);
         self.broadcast(ServerMessage::Status(self.status()));
@@ -965,7 +1053,7 @@ impl AppState {
             // auto-conexão com TikTok não recebe room_id manual; resolve pelo canal.
             if let Err(err) = self.connect(&provider, &channel, None) {
                 let mut ev = LiveEvent::new("system", "api");
-                ev.detail = Some(format!("Auto-conexão falhou: {err}"));
+                ev.detail = Some(format!("Auto-connect failed: {err}"));
                 self.ingest(ev);
             }
         }
@@ -1224,6 +1312,53 @@ mod tests {
         assert!(state.connection().is_connected());
         let st = state.disconnect();
         assert_eq!(st.state, "disconnected");
+        cleanup(&dir);
+    }
+
+    #[test]
+    fn custom_rules_template_and_gift_presets_are_loaded() {
+        let dir = std::env::temp_dir().join(format!("opentik-state-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("rules.default.json"),
+            r#"[{ "name": "Custom gift rule", "trigger": "gift", "filter": "Star", "min_quantity": 1,
+                  "actions": [{ "action": "spawn", "target": "comet", "amount": 3 }] }]"#,
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("gifts.json"),
+            r#"[{ "id": 777, "name": "Star", "diamonds": 42 }, { "id": 5655, "name": "Rose", "diamonds": 2 }]"#,
+        )
+        .unwrap();
+        let state = AppState::new(dir.clone(), "127.0.0.1", 21213);
+        let rules = state.rules();
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].name, "Custom gift rule");
+
+        // Custom gifts override built-in presets and add new ones.
+        let gifts = state.gifts();
+        let star = gifts.iter().find(|g| g.name == "Star").unwrap();
+        assert_eq!(star.diamonds, 42);
+        assert_eq!(star.source, "custom");
+        let rose = gifts.iter().find(|g| g.name == "Rose").unwrap();
+        assert_eq!(rose.diamonds, 2);
+        assert_eq!(rose.source, "custom");
+
+        // Simulating the custom gift uses the custom catalog and fires the custom rule.
+        let (event, actions) = state
+            .simulate(SimulateRequest {
+                kind: Some("gift".into()),
+                username: Some("tester".into()),
+                gift_name: Some("Star".into()),
+                quantity: Some(1),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(event.diamonds, Some(42));
+        assert_eq!(event.gift_id, Some(777));
+        assert!(actions
+            .iter()
+            .any(|a| a.target.as_deref() == Some("comet") && a.amount == Some(3)));
         cleanup(&dir);
     }
 }

@@ -1,12 +1,13 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="OpenTik Studio — motor open source de interação em tempo real entre lives e jogos.">
+  <meta name="description" content="OpenTik Studio — open-source real-time interaction engine between live streams and games.">
   <title>OpenTik Studio</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/custom.css">
 </head>
 <body>
   <div class="app">
@@ -15,18 +16,18 @@
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 32 32" width="22" height="22" fill="none"><path d="M11 6h5v11.2a3.3 3.3 0 1 0 3.3-3.2V9a8.2 8.2 0 1 1-8.3 8.2V6Z" fill="currentColor"/></svg>
         </span>
-        <span class="brand-text"><strong>OpenTik</strong><small>Live Interaction Engine</small></span>
+        <span class="brand-text"><strong id="brand-name">OpenTik</strong><small id="brand-tagline">Live Interaction Engine</small></span>
       </a>
 
-      <nav id="nav" class="nav" aria-label="Navegação principal"></nav>
+      <nav id="nav" class="nav" aria-label="Main navigation"></nav>
 
       <div class="sidebar-foot">
         <div class="side-api">
-          <div class="side-api-head"><span class="eyebrow">API local</span><span class="mini-led" id="side-led"></span></div>
+          <div class="side-api-head"><span class="eyebrow" data-i18n="side.api">Local API</span><span class="mini-led" id="side-led"></span></div>
           <code id="side-ws">ws://127.0.0.1:21213/ws</code>
-          <div class="side-api-status"><span class="dot" id="ws-dot"></span><span id="ws-label">conectando…</span></div>
+          <div class="side-api-status"><span class="dot" id="ws-dot"></span><span id="ws-label" data-i18n="side.connecting">connecting…</span></div>
         </div>
-        <div class="side-version"><span id="side-version">v0.1.0</span> · uso livre, venda proibida</div>
+        <div class="side-version" id="side-version">v0.1.0</div>
       </div>
     </aside>
 
@@ -34,11 +35,12 @@
       <header class="topbar">
         <div class="topbar-title">
           <h1 id="page-title">Dashboard</h1>
-          <p id="page-subtitle">Visão geral da live</p>
+          <p id="page-subtitle">Live overview in real time</p>
         </div>
         <div class="topbar-right">
-          <span id="conn-pill" class="conn-pill"><span class="dot"></span><span id="conn-pill-text">Desconectado</span></span>
-          <a class="btn ghost small" href="#/settings" id="top-settings">Configurações</a>
+          <select id="lang-select" class="lang-select" aria-label="Language" hidden></select>
+          <span id="conn-pill" class="conn-pill"><span class="dot"></span><span id="conn-pill-text">Disconnected</span></span>
+          <a class="btn ghost small" href="#/settings" id="top-settings" data-i18n="top.settings">Settings</a>
         </div>
       </header>
       <main id="view" class="view" aria-live="polite"></main>

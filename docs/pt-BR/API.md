@@ -10,6 +10,10 @@ O servidor local expõe três transportes no mesmo processo e porta:
 
 O host/porta podem ser alterados com `--host` e `--port`. Por padrão o servidor escuta apenas em `127.0.0.1` e **não possui autenticação**. Não exponha a porta na internet.
 
+> **Transporte:** o tempo real usa WebSocket (bidirecional) e SSE (unidirecional) sobre HTTP/1.1 local. WebTransport (HTTP/3/QUIC) não é utilizado nesta versão.
+
+> As mensagens de erro da API são retornadas em inglês; a tradução acontece na interface.
+
 ## Convenções
 
 - Todos os corpos são JSON UTF-8 (`Content-Type: application/json`), exceto `POST /api/v1/music/upload` (`multipart/form-data`).
@@ -114,7 +118,7 @@ O evento `action` também carrega o contexto do evento de origem (`username`, `g
   "connection": {
     "state": "connected",
     "provider": "tiktok",
-    "channel": "@daybelow_live",
+    "channel": "@seucanal",
     "room_id": "7483920192837465",
     "since": 1798543920000,
     "error": null,
@@ -143,7 +147,7 @@ O evento `action` também carrega o contexto do evento de origem (`username`, `g
 ### `POST /api/v1/connect`
 
 ```json
-{ "provider": "tiktok", "channel": "@daybelow_live", "room_id": "opcional" }
+{ "provider": "tiktok", "channel": "@seucanal", "room_id": "opcional" }
 ```
 
 - `provider`: `tiktok`, `simulator` ou `relay`.
@@ -164,7 +168,7 @@ curl -X POST http://127.0.0.1:21213/api/v1/connect \
 
 curl -X POST http://127.0.0.1:21213/api/v1/connect \
   -H "Content-Type: application/json" \
-  -d '{"provider":"tiktok","channel":"@daybelow_live"}'
+  -d '{"provider":"tiktok","channel":"@seucanal"}'
 
 curl -X POST http://127.0.0.1:21213/api/v1/connect \
   -H "Content-Type: application/json" \
@@ -319,17 +323,43 @@ Pontuação: presente completo = `diamonds × quantity + 5`; chat = `+10`; curti
 
 ```json
 {
+  "language": "en",
+  "brand_name": "OpenTik",
+  "brand_tagline": "Live Interaction Engine",
   "tiktok_signer_url": "https://assinante.exemplo/webcast/fetch",
   "tiktok_user_agent": "Mozilla/5.0 ...",
   "auto_connect_provider": "tiktok",
-  "auto_connect_channel": "@daybelow_live"
+  "auto_connect_channel": "@seucanal"
 }
 ```
 
-- `tiktok_signer_url`: vazio ou URL `http(s)://` (≤500 caracteres).
-- `tiktok_user_agent`: ≤500 caracteres.
+- `language`: idioma da interface; padrão `en`. Aceita `pt-BR` ou qualquer locale disponível (embutido ou em `opentik-data/locales/<code>.json`). Idioma indisponível retorna `400`.
+- `brand_name`: nome exibido no painel, no estúdio nativo, no título da página e em `/api/v1/health` (até 40 caracteres; vazio volta para `OpenTik`).
+- `brand_tagline`: slogan exibido abaixo do nome (até 80 caracteres).
+- `tiktok_signer_url`: vazio ou URL `http(s)://` (até 500 caracteres).
+- `tiktok_user_agent`: até 500 caracteres.
 - `auto_connect_provider`: vazio, `tiktok`, `relay` ou `simulator`; se não vazio, `auto_connect_channel` é obrigatório (relay exige `ws://`/`wss://`).
 - A auto-conexão ocorre ao iniciar o servidor. Alterações são salvas em `config.json` e aplicadas na próxima conexão.
+
+### i18n — `GET /api/v1/i18n` e `GET /api/v1/i18n/{lang}`
+
+`GET /api/v1/i18n` lista os idiomas disponíveis:
+
+```json
+{
+  "default": "en",
+  "languages": [
+    { "code": "en", "label": "English", "builtin": true, "dir": "ltr" },
+    { "code": "pt-BR", "label": "Português (Brasil)", "builtin": true, "dir": "ltr" }
+  ]
+}
+```
+
+`GET /api/v1/i18n/{lang}` devolve um objeto plano `{"chave": "texto"}` com o idioma mesclado sobre o inglês (fallback). Códigos inválidos retornam `400`; idiomas desconhecidos caem para o inglês. Locales personalizados ficam em `opentik-data/locales/<code>.json` (JSON plano ou aninhado; chaves são achatadas com ponto). Veja `docs/pt-BR/CUSTOMIZATION.md`.
+
+### CSS personalizado — `GET /custom.css`
+
+Se `opentik-data/custom.css` existir, é servido em `/custom.css` e carregado depois do tema padrão. Sem o arquivo, retorna `404` (o painel ignora).
 
 ### Música
 
@@ -473,6 +503,7 @@ Se um cliente ficar lento e o buffer de broadcast (2.048 mensagens) estourar, el
 | `GET /styles.css` | Estilos do painel. |
 | `GET /app.js` | Lógica do painel (sem build). |
 | `GET /favicon.svg` | Ícone. |
+| `GET /custom.css` | CSS personalizado do usuário (404 se não existir em `opentik-data/custom.css`). |
 
 Rotas desconhecidas fora de `/api/` caem no painel; rotas desconhecidas em `/api/` retornam `404` JSON.
 
@@ -489,3 +520,5 @@ Rotas desconhecidas fora de `/api/` caem no painel; rotas desconhecidas em `/api
 | Cooldown máximo por regra | 3.600.000 ms |
 | Ações por regra | 8 |
 | Formatos de áudio | `.mp3`, `.wav`, `.flac`, `.ogg` |
+| Idiomas embutidos | `en` (padrão), `pt-BR`; extensível em `opentik-data/locales/*.json` |
+| Upload de locale/CSS | Arquivos locais em `opentik-data/` (sem upload via HTTP) |

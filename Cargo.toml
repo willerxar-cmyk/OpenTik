@@ -2,7 +2,7 @@
 name = "opentik"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.95"
 description = "OpenTik — motor open source de interação em tempo real entre lives (TikTok LIVE, relay e simulador) e jogos/engines."
 license = "LicenseRef-OpenTik-Community"
 readme = "README.md"

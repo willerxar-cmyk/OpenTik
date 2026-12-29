@@ -49,7 +49,8 @@ Provedor (tarefa Tokio) ──► AppState.ingest(evento)
 | `src/music.rs` | Player `rodio` em thread dedicada, playlist, upload e persistência. |
 | `src/storage.rs` | Leitura/escrita JSON atômica (`arquivo.tmp` + rename). |
 | `src/studio.rs` | Estúdio nativo `eframe/egui` (feature `desktop`). |
-| `src/web/` | Painel web sem build (`index.html`, `style.css`, `app.js`, `favicon.svg`). |
+| `src/i18n.rs` | Catálogo de idiomas embutidos (`en`, `pt-BR`) + locales personalizados em `opentik-data/locales/`. |
+| `src/web/` | Painel web sem build (`index.html`, `style.css`, `app.js`, `favicon.svg`, `locales/*.json`). |
 
 ## Modelo de execução e concorrência
 
@@ -108,6 +109,10 @@ Pasta de dados (`--data-dir`, padrão `./opentik-data`):
 | `rules.json` | Lista de regras. | Criar/editar/excluir regra (e presets no primeiro boot). |
 | `music.json` | `enabled`, `volume`, playlist e `current_index`. | Alterações de música. |
 | `music/` | Uploads de áudio (`<id>_<nome>.<ext>`). | Upload. |
+| `locales/<code>.json` | Idioma personalizado ou override de textos (opcional, editado manualmente). | Manual. |
+| `rules.default.json` | Regras iniciais personalizadas (opcional; usado só quando `rules.json` não existe). | Manual. |
+| `gifts.json` | Presentes extras/overrides do catálogo (opcional). | Manual. |
+| `custom.css` | CSS do painel carregado após o tema (opcional). | Manual. |
 
 Eventos, chat, estatísticas, plateia, presentes, cooldowns, marcos de curtidas, deduplicação e sessão ficam **apenas em memória**.
 
@@ -122,6 +127,8 @@ A escrita usa arquivo temporário + rename; em caso de falha de rename no Window
 | WebSocket + SSE + REST | WebSocket para tempo real bidirecional; SSE para clientes unidirecionais; REST para comandos e consultas. |
 | Painel web embutido com `include_str!` | Zero build de front-end, zero Node, funciona offline; sempre disponível mesmo sem GUI. |
 | Estúdio nativo opcional (`desktop`) | Atende quem quer janela nativa em Rust puro sem carregar dependências de GUI no build padrão. |
+| i18n embutido + locales em arquivo | Interface e estúdio leem o mesmo catálogo; qualquer pessoa adiciona um idioma ou sobrescreve textos sem recompilar. |
+| Identidade visual configurável | `brand_name`/`brand_tagline` no `config.json` e `custom.css` permitem reutilizar o projeto com outra marca sem tocar no código. |
 | JSON em vez de SQLite | Menos dependências nativas, arquivos versionáveis no Git, escrita atômica suficiente para configuração/regras/playlist. |
 | Simulador de primeira classe | Desenvolvimento e testes sem live, sem credenciais e sem custo. |
 | Assinante TikTok plugável | O handshake anti-bot muda e não é público; o núcleo não embute bypass nem depende de um fornecedor fixo. |
@@ -139,7 +146,7 @@ A escrita usa arquivo temporário + rename; em caso de falha de rename no Window
 
 ## Testabilidade
 
-- **Unitários** (`src/**`): regras/filtros/validação, presets, estado (presentes, combo, curtidas, cooldown, dedup, CRUD), relay, codec Protobuf com frames gzip sintéticos, música (validação de upload).
+- **Unitários** (`src/**`): regras/filtros/validação, presets, estado (presentes, combo, curtidas, cooldown, dedup, CRUD), relay, codec Protobuf com frames gzip sintéticos, música (validação de upload), catálogo i18n (paridade de chaves, merge de locale personalizado) e presets personalizados.
 - **Integração** (`tests/api.rs`): sobe o router em porta efêmera e valida REST, WebSocket (hello, broadcast, comandos, ack), SSE, regras, configuração, conexão simulador, música (add/volume/upload/remove/persistência) e relay real via WebSocket local.
 - **Manual**: painel web (Chrome headless) e estúdio nativo (execução local + captura de janela).
 

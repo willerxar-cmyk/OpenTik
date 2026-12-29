@@ -1,0 +1,66 @@
+[
+  {
+    "name": "Rosa → Slime",
+    "trigger": "gift",
+    "filter": "Rose",
+    "min_quantity": 1,
+    "actions": [{ "action": "spawn", "target": "slime", "amount": 1 }]
+  },
+  {
+    "name": "Doughnut → Cura",
+    "trigger": "gift",
+    "filter": "Doughnut",
+    "min_quantity": 1,
+    "actions": [{ "action": "heal", "target": "player", "amount": 20 }]
+  },
+  {
+    "name": "Leão → Chefe",
+    "trigger": "gift",
+    "filter": "Lion",
+    "min_quantity": 1,
+    "actions": [{ "action": "spawn", "target": "void_dragon", "amount": 1 }]
+  },
+  {
+    "name": "100 curtidas → Cura",
+    "trigger": "like",
+    "min_quantity": 100,
+    "actions": [{ "action": "heal", "target": "player", "amount": 10 }]
+  },
+  {
+    "name": "Novo seguidor → NPC",
+    "trigger": "follow",
+    "actions": [{ "action": "spawn", "target": "npc", "amount": 1 }]
+  },
+  {
+    "name": "!fire → Bola de fogo",
+    "trigger": "chat",
+    "filter": "!fire",
+    "cooldown_ms": 1500,
+    "actions": [{ "action": "command", "target": "fireball", "amount": 1 }]
+  },
+  {
+    "name": "Compartilhar → Baú",
+    "trigger": "share",
+    "actions": [{ "action": "spawn", "target": "chest", "amount": 1 }]
+  },
+  {
+    "name": "Inscrição → Aliado",
+    "trigger": "subscribe",
+    "actions": [{ "action": "spawn", "target": "ally", "amount": 1 }]
+  },
+  {
+    "name": "Combo 5+ → Multiplicar inimigos",
+    "trigger": "gift",
+    "filter": "",
+    "min_quantity": 5,
+    "cooldown_ms": 5000,
+    "actions": [
+      {
+        "action": "command",
+        "target": "multiply_enemies",
+        "amount": 2,
+        "text": "Combo de presentes recebido"
+      }
+    ]
+  }
+]

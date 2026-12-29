@@ -2,115 +2,35 @@
 
 use crate::model::{now_ms, LiveEvent, Rule, RuleAction, ACTION_KINDS, TRIGGER_TYPES};
 
-fn act(action: &str, target: &str, amount: i64) -> RuleAction {
-    RuleAction {
-        action: action.to_string(),
-        target: target.to_string(),
-        amount,
-        text: String::new(),
-    }
-}
-
-fn rule(
-    name: &str,
-    trigger: &str,
-    filter: &str,
-    min_quantity: i64,
-    actions: Vec<RuleAction>,
-) -> Rule {
-    Rule {
-        id: uuid::Uuid::new_v4().to_string(),
-        name: name.to_string(),
-        enabled: true,
-        trigger: trigger.to_string(),
-        filter: filter.to_string(),
-        min_quantity,
-        combo_each: false,
-        cooldown_ms: 0,
-        actions,
-    }
-}
-
-/// Presets iniciais. O usuário pode editar, desativar ou apagar tudo pelo painel/API.
+/// Presets iniciais embutidos (em inglês). Para trocar sem recompilar, copie
+/// `templates/rules.pt-BR.json` (ou crie o seu) para `opentik-data/rules.default.json`
+/// antes do primeiro boot.
 pub fn default_rules() -> Vec<Rule> {
-    vec![
-        rule(
-            "Rosa → Slime",
-            "gift",
-            "Rose",
-            1,
-            vec![act("spawn", "slime", 1)],
-        ),
-        rule(
-            "Doughnut → Cura",
-            "gift",
-            "Doughnut",
-            1,
-            vec![act("heal", "player", 20)],
-        ),
-        rule(
-            "Leão → Chefe",
-            "gift",
-            "Lion",
-            1,
-            vec![act("spawn", "void_dragon", 1)],
-        ),
-        rule(
-            "100 curtidas → Cura",
-            "like",
-            "",
-            100,
-            vec![act("heal", "player", 10)],
-        ),
-        rule(
-            "Novo seguidor → NPC",
-            "follow",
-            "",
-            0,
-            vec![act("spawn", "npc", 1)],
-        ),
-        Rule {
+    let embedded = include_str!("../templates/rules.default.json");
+    let parsed: Vec<Rule> = serde_json::from_str(embedded).unwrap_or_default();
+    let rules: Vec<Rule> = parsed
+        .into_iter()
+        .filter_map(|r| normalize_rule(r).ok())
+        .collect();
+    if rules.is_empty() {
+        return vec![Rule {
             id: uuid::Uuid::new_v4().to_string(),
-            name: "!fire → Bola de fogo".to_string(),
-            enabled: true,
-            trigger: "chat".to_string(),
-            filter: "!fire".to_string(),
-            min_quantity: 0,
-            combo_each: false,
-            cooldown_ms: 1500,
-            actions: vec![act("command", "fireball", 1)],
-        },
-        rule(
-            "Compartilhar → Baú",
-            "share",
-            "",
-            0,
-            vec![act("spawn", "chest", 1)],
-        ),
-        rule(
-            "Inscrição → Aliado",
-            "subscribe",
-            "",
-            0,
-            vec![act("spawn", "ally", 1)],
-        ),
-        Rule {
-            id: uuid::Uuid::new_v4().to_string(),
-            name: "Combo 5+ → Multiplicar inimigos".to_string(),
+            name: "Rose → Slime".to_string(),
             enabled: true,
             trigger: "gift".to_string(),
-            filter: String::new(),
-            min_quantity: 5,
+            filter: "Rose".to_string(),
+            min_quantity: 1,
             combo_each: false,
-            cooldown_ms: 5000,
+            cooldown_ms: 0,
             actions: vec![RuleAction {
-                action: "command".to_string(),
-                target: "multiply_enemies".to_string(),
-                amount: 2,
-                text: "Combo de presentes recebido".to_string(),
+                action: "spawn".to_string(),
+                target: "slime".to_string(),
+                amount: 1,
+                text: String::new(),
             }],
-        },
-    ]
+        }];
+    }
+    rules
 }
 
 /// Valida e normaliza uma regra vinda da API/WS.
@@ -123,32 +43,32 @@ pub fn normalize_rule(mut rule: Rule) -> Result<Rule, String> {
         rule.id = uuid::Uuid::new_v4().to_string();
     }
     if rule.name.is_empty() {
-        return Err("O nome da regra é obrigatório.".to_string());
+        return Err("Rule name is required.".to_string());
     }
     if rule.name.chars().count() > 80 {
-        return Err("O nome da regra deve ter no máximo 80 caracteres.".to_string());
+        return Err("Rule name must be at most 80 characters.".to_string());
     }
     if !TRIGGER_TYPES.contains(&rule.trigger.as_str()) {
         return Err(format!(
-            "Gatilho inválido '{}'. Use: {}.",
+            "Invalid trigger '{}'. Use: {}.",
             rule.trigger,
             TRIGGER_TYPES.join(", ")
         ));
     }
     if rule.filter.chars().count() > 120 {
-        return Err("O filtro deve ter no máximo 120 caracteres.".to_string());
+        return Err("Filter must be at most 120 characters.".to_string());
     }
     if rule.min_quantity < 0 || rule.min_quantity > 1_000_000_000 {
-        return Err("min_quantity deve estar entre 0 e 1.000.000.000.".to_string());
+        return Err("min_quantity must be between 0 and 1,000,000,000.".to_string());
     }
     if rule.cooldown_ms > 3_600_000 {
-        return Err("cooldown_ms deve ser no máximo 3.600.000 (1 hora).".to_string());
+        return Err("cooldown_ms must be at most 3,600,000 (1 hour).".to_string());
     }
     if rule.actions.is_empty() {
-        return Err("A regra precisa de pelo menos uma ação.".to_string());
+        return Err("A rule needs at least one action.".to_string());
     }
     if rule.actions.len() > 8 {
-        return Err("Uma regra pode ter no máximo 8 ações.".to_string());
+        return Err("A rule can have at most 8 actions.".to_string());
     }
     for action in &mut rule.actions {
         action.action = action.action.trim().to_ascii_lowercase();
@@ -156,19 +76,19 @@ pub fn normalize_rule(mut rule: Rule) -> Result<Rule, String> {
         action.text = action.text.trim().to_string();
         if !ACTION_KINDS.contains(&action.action.as_str()) {
             return Err(format!(
-                "Ação inválida '{}'. Use: {}.",
+                "Invalid action '{}'. Use: {}.",
                 action.action,
                 ACTION_KINDS.join(", ")
             ));
         }
         if action.target.chars().count() > 120 {
-            return Err("O alvo da ação deve ter no máximo 120 caracteres.".to_string());
+            return Err("Action target must be at most 120 characters.".to_string());
         }
         if action.text.chars().count() > 280 {
-            return Err("O texto da ação deve ter no máximo 280 caracteres.".to_string());
+            return Err("Action text must be at most 280 characters.".to_string());
         }
         if action.amount < -1_000_000 || action.amount > 1_000_000 {
-            return Err("amount deve estar entre -1.000.000 e 1.000.000.".to_string());
+            return Err("amount must be between -1,000,000 and 1,000,000.".to_string());
         }
     }
     Ok(rule)
