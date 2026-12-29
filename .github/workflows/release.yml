@@ -82,6 +82,17 @@ jobs:
           (cd dist && sha256sum "${NAME}.tar.gz" > "${NAME}.tar.gz.sha256")
           ls -lh dist
 
+      - name: Prepare release notes
+        shell: bash
+        run: |
+          notes=".github/release-notes/${GITHUB_REF_NAME}.md"
+          if [ ! -f "$notes" ]; then
+            notes="$RUNNER_TEMP/release-notes.md"
+            printf '# %s\n\nSee the [README](https://github.com/%s/blob/%s/README.md) for usage and documentation.\n\n**Full Changelog**: https://github.com/%s/commits/%s\n' \
+              "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" > "$notes"
+          fi
+          echo "NOTES_PATH=$notes" >> "$GITHUB_ENV"
+
       - name: Publish GitHub Release assets
         uses: softprops/action-gh-release@v2
         with:
@@ -89,6 +100,6 @@ jobs:
             dist/*.zip
             dist/*.tar.gz
             dist/*.sha256
-          generate_release_notes: true
+          body_path: ${{ env.NOTES_PATH }}
           draft: false
           prerelease: false
