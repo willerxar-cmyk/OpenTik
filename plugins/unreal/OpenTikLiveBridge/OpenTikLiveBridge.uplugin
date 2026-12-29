@@ -1,0 +1,23 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "0.1.0",
+  "FriendlyName": "OpenTik LiveBridge",
+  "Description": "Integração em tempo real com lives (TikTok LIVE, simulador e relay) via servidor local OpenTik. WebSocket nativo com eventos e ações expostos a Blueprints.",
+  "Category": "Streaming",
+  "CreatedBy": "OpenTik",
+  "CreatedByURL": "",
+  "DocsURL": "",
+  "MarketplaceURL": "",
+  "SupportURL": "",
+  "CanContainContent": true,
+  "IsBetaVersion": false,
+  "Installed": false,
+  "Modules": [
+    {
+      "Name": "OpenTikLiveBridge",
+      "Type": "Runtime",
+      "LoadingPhase": "Default"
+    }
+  ]
+}

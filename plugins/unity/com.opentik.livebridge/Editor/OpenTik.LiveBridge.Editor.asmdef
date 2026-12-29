@@ -1,0 +1,18 @@
+{
+  "name": "OpenTik.LiveBridge.Editor",
+  "rootNamespace": "OpenTik.LiveBridge.Editor",
+  "references": [
+    "OpenTik.LiveBridge.Runtime"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

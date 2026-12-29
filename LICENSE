@@ -1,0 +1,103 @@
+LICENÇA OPENTIK COMMUNITY 1.0
+Uso livre, distribuição gratuita, venda e réplicas para venda proibidas
+
+Copyright (c) 2026 OpenTik contributors
+
+Esta licença vale para todo o repositório OpenTik: código-fonte, binários,
+documentação, plugins, exemplos, imagens e demais arquivos (o "Software").
+
+Em resumo (texto informativo; prevalecem as cláusulas abaixo):
+  PODE: usar, estudar, copiar, modificar, clonar, redistribuir e reutilizar de
+  graça, inclusive em jogos, lives e projetos comerciais seus.
+  NÃO PODE: vender o Software, cobrar por cópias, criar uma réplica/rebrand
+  para venda, colocar atrás de paywall ou remover esta licença.
+
+1. DEFINIÇÕES
+1.1. "Software" é o conjunto de arquivos distribuídos neste repositório.
+1.2. "Você" é qualquer pessoa física ou jurídica que use o Software.
+1.3. "Réplica" é uma cópia, fork, derivado, reempacotamento, plugin, binário
+     ou serviço que reproduza funcionalidade substancial do Software, com ou
+     sem marca diferente.
+1.4. "Produto" é um jogo, aplicação, transmissão ou conteúdo criado por Você
+     que utilize o Software como ferramenta — não é o Software em si.
+
+2. PERMISSÕES (GRATUITAS E IRRESTRITAS PARA USO NÃO COMERCIAL DO SOFTWARE)
+2.1. Você pode usar, executar, estudar, copiar, modificar, mesclar, publicar,
+     distribuir, sublicenciar e reutilizar o Software, no todo ou em parte,
+     sem pagar nada a ninguém.
+2.2. Você pode usar o Software para criar, transmitir e monetizar os seus
+     próprios Produtos (jogos, lives, overlays, integrações e serviços),
+     desde que o valor cobrado seja pelo Produto e não pelo Software.
+2.3. Você pode clonar o repositório, criar forks, abrir issues e enviar
+     contribuições, desde que mantenha esta licença e os avisos de autoria.
+
+3. RESTRIÇÕES (VENDAS E RÉPLICAS PARA VENDA)
+3.1. É PROIBIDO vender, alugar, licenciar, leiloar, cobrar, exigir pagamento
+     ou qualquer contrapartida financeira pelo Software, por cópias do
+     Software, por acesso ao Software ou por Réplicas.
+3.2. É PROIBIDO distribuir o Software ou Réplicas como produto pago, em
+     pacotes pagos, assinaturas, cursos pagos cujo objeto principal seja o
+     Software, marketplaces pagos, ou atrás de paywall.
+3.3. É PROIBIDO criar Réplica com marca própria (rebrand, white-label, nome
+     diferente, "inspirado em") com o objetivo de vendê-la ou de contornar
+     as vedações desta licença.
+3.4. É PROIBIDO remover, alterar ou ocultar avisos de copyright, autoria ou
+     desta licença.
+3.5. É PROIBIDO usar o nome, marca ou logotipo "OpenTik" para sugerir
+     endosso, patrocínio ou origem de um Produto sem autorização escrita.
+
+4. DISTRIBUIÇÃO
+4.1. Toda distribuição do Software ou de derivados é gratuita e deve incluir
+     uma cópia integral desta licença e manter o código-fonte das modificações
+     disponível sob os mesmos termos.
+4.2. Ao distribuir um derivado, deixe claro o que foi alterado em relação ao
+     OpenTik original.
+
+5. CONTRIBUIÇÕES
+5.1. Contribuições enviadas ao repositório são incorporadas sob esta mesma
+     licença, salvo acordo escrito em contrário.
+
+6. ISENÇÃO DE GARANTIAS E RESPONSABILIDADE
+6.1. O SOFTWARE É FORNECIDO "COMO ESTÁ", SEM GARANTIA DE QUALQUER TIPO,
+     EXPRESSA OU IMPLÍCITA, INCLUINDO ADEQUAÇÃO A UM FIM ESPECÍFICO,
+     DISPONIBILIDADE DO PROTOCOLO DO TIKTOK, AUSÊNCIA DE ERROS OU DE
+     VIOLAÇÃO DE DIREITOS DE TERCEIROS.
+6.2. EM NENHUM CASO OS AUTORES OU TITULARES DE DIREITOS SERÃO RESPONSÁVEIS
+     POR DANOS DIRETOS, INDIRETOS, INCIDENTAIS OU CONSEQUENCIAIS, PERDA DE
+     DADOS, LUCROS CESSANTES OU BLOQUEIO DE CONTAS DECORRENTES DO USO DO
+     SOFTWARE.
+6.3. O uso do protocolo do TikTok LIVE e de serviços de terceiros é de
+     responsabilidade exclusiva de Você, que deve respeitar os termos da
+     plataforma e a legislação aplicável.
+
+7. TÉRMINO
+7.1. Seus direitos sob esta licença terminam automaticamente se Você violar
+     qualquer cláusula aqui prevista. Nesse caso, cesse imediatamente o uso
+     do Software e de Réplicas.
+
+8. LEI APLICÁVEL
+8.1. Esta licença é regida pelas leis da República Federativa do Brasil.
+8.2. Se qualquer cláusula for considerada inexequível, as demais continuam
+     em vigor.
+
+---------------------------------------------------------------------------
+OPENTIK COMMUNITY LICENSE 1.0 (English courtesy translation; the Portuguese
+text above prevails in case of conflict)
+
+Free use and free distribution; sale and replicas for sale are prohibited.
+
+You may use, run, study, copy, modify, merge, publish, distribute, sublicense
+and reuse the Software free of charge, including to build and monetize your
+own games, streams and products. You may NOT sell, rent, license, auction or
+charge for the Software, its copies, access to it, or any Replica (fork,
+repackaging, rebranded derivative), nor place it behind a paywall. You may
+NOT remove copyright/license notices or use the OpenTik name to imply
+endorsement. Distributions must stay free, include this license and keep
+modifications under the same terms. Contributions are accepted under this
+license. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, AND
+THE AUTHORS ARE NOT LIABLE FOR ANY DAMAGES. The TikTok LIVE protocol and
+third-party services are used at your own risk and subject to their terms.
+Rights terminate automatically upon violation. Governed by the laws of Brazil.
+
+Note: this is a community source-available license. It is not an OSI-approved
+open-source license because it forbids resale of the Software itself.

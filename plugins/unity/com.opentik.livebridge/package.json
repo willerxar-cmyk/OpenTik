@@ -1,0 +1,25 @@
+{
+  "name": "com.opentik.livebridge",
+  "version": "0.1.0",
+  "displayName": "OpenTik LiveBridge",
+  "description": "Integração em tempo real com lives (TikTok LIVE, simulador e relay) via servidor local OpenTik. WebSocket nativo, sem dependências externas.",
+  "unity": "2021.3",
+  "author": {
+    "name": "OpenTik"
+  },
+  "keywords": [
+    "tiktok",
+    "live",
+    "streaming",
+    "websocket",
+    "interactive"
+  ],
+  "license": "LicenseRef-OpenTik-Community",
+  "samples": [
+    {
+      "displayName": "Básico",
+      "description": "Exemplo de listener que reage a presentes, chat e ações das regras.",
+      "path": "Samples~/Basic"
+    }
+  ]
+}

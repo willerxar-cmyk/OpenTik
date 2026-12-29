@@ -1,0 +1,17 @@
+/target
+/opentik-data
+**/opentik-data
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+**/Library/
+**/Temp/
+**/Obj/
+**/Binaries/
+**/Intermediate/
+**/Saved/
+**/obj/
+**/bin/
+**/.godot/
