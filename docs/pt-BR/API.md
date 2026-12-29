@@ -6,6 +6,7 @@ O servidor local expõe três transportes no mesmo processo e porta:
 | --- | --- | --- |
 | REST | `http://127.0.0.1:21213/api/v1` | Comandos, consultas, configuração, uploads |
 | WebSocket | `ws://127.0.0.1:21213/ws` | Fluxo em tempo real de eventos, status, regras e música |
+| WebSocket compatível com TikFinity | `ws://127.0.0.1:21213/tikfinity` | Fluxo somente leitura `{ "event", "data" }` para overlays e jogos que consomem o Event API do TikFinity |
 | SSE | `http://127.0.0.1:21213/api/v1/stream` | Fluxo unidirecional em tempo real via HTTP |
 
 O host/porta podem ser alterados com `--host` e `--port`. Por padrão o servidor escuta apenas em `127.0.0.1` e **não possui autenticação**. Não exponha a porta na internet.
@@ -492,6 +493,38 @@ ws.onmessage = ({ data }) => {
 ```
 
 Se um cliente ficar lento e o buffer de broadcast (2.048 mensagens) estourar, ele recebe `{"type":"ack","data":{"command":"lagged","ok":false,"error":"N mensagens antigas foram descartadas..."}}`. O cliente deve ressincronizar com `GET /api/v1/status` e `GET /api/v1/events`.
+
+---
+
+## WebSocket compatível com TikFinity — `GET /tikfinity`
+
+Saída somente leitura para consumidores existentes do Event API do TikFinity (overlays, jogos, bots). Encaminha cada evento normalizado `gift`, `like`, `follow`, `chat`, `share`, `subscribe`, `join` e `viewer_count` no envelope do TikFinity:
+
+```json
+{
+  "event": "gift",
+  "data": {
+    "msgId": "2f0c3c0e-8a6c-4a0d-9b4d-7b8b1f0e8c11",
+    "uniqueId": "player123",
+    "userId": "7413885846764711111",
+    "nickname": "Player 123",
+    "profilePictureUrl": "https://p16-sign.tiktokcdn.com/...",
+    "giftId": 5655,
+    "giftName": "Rose",
+    "diamondCount": 1,
+    "repeatCount": 5,
+    "repeatEnd": true,
+    "giftType": 0,
+    "groupId": "0"
+  }
+}
+```
+
+- Os campos de usuário (`uniqueId`, `userId`, `nickname`, `profilePictureUrl` opcional) ficam no topo de `data`, no mesmo formato aceito pelo provedor `relay` e pela ponte do Lume CNC.
+- Presentes mantêm a semântica de combo do TikTok: ticks em andamento têm `repeatEnd: false` e `giftType: 1`; presentes concluídos têm `repeatEnd: true` e `giftType: 0`. `diamondCount` é o valor unitário e `repeatCount` a quantidade de unidades.
+- Curtidas levam `likeCount` (incremento do lote) e, quando conhecido, `totalLikeCount`. `chat` leva `comment`; `subscribe` leva `subMonth`; `viewer_count` leva `viewerCount`/`totalViewerCount`.
+- Eventos sem equivalente no TikFinity (`system`, `action`, curtidas vazias) não são enviados. Frames recebidos do cliente são ignorados; o endpoint apenas transmite.
+- O endpoint usa o mesmo modelo local sem autenticação do `/ws`; não exponha o servidor publicamente.
 
 ---
 

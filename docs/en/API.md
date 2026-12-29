@@ -6,6 +6,7 @@ The local server exposes three transports on the same process and port:
 | --- | --- | --- |
 | REST | `http://127.0.0.1:21213/api/v1` | Commands, queries, configuration, uploads |
 | WebSocket | `ws://127.0.0.1:21213/ws` | Real-time stream of events, status, rules and music |
+| TikFinity-compatible WebSocket | `ws://127.0.0.1:21213/tikfinity` | Read-only `{ "event", "data" }` stream for overlays and games that consume TikFinity Event API |
 | SSE | `http://127.0.0.1:21213/api/v1/stream` | Unidirectional real-time stream over HTTP |
 
 The host/port can be changed with `--host` and `--port`. By default the server listens only on `127.0.0.1` and **has no authentication**. Do not expose the port to the internet.
@@ -492,6 +493,38 @@ ws.onmessage = ({ data }) => {
 ```
 
 If a client falls behind and overflows the broadcast buffer (2,048 messages), it receives `{"type":"ack","data":{"command":"lagged","ok":false,"error":"N old messages were discarded..."}}`. The client should resync with `GET /api/v1/status` and `GET /api/v1/events`.
+
+---
+
+## TikFinity-compatible WebSocket — `GET /tikfinity`
+
+A read-only output for existing TikFinity Event API consumers (overlays, games, bots). It forwards every normalized `gift`, `like`, `follow`, `chat`, `share`, `subscribe`, `join` and `viewer_count` event as a TikFinity envelope:
+
+```json
+{
+  "event": "gift",
+  "data": {
+    "msgId": "2f0c3c0e-8a6c-4a0d-9b4d-7b8b1f0e8c11",
+    "uniqueId": "player123",
+    "userId": "7413885846764711111",
+    "nickname": "Player 123",
+    "profilePictureUrl": "https://p16-sign.tiktokcdn.com/...",
+    "giftId": 5655,
+    "giftName": "Rose",
+    "diamondCount": 1,
+    "repeatCount": 5,
+    "repeatEnd": true,
+    "giftType": 0,
+    "groupId": "0"
+  }
+}
+```
+
+- User fields (`uniqueId`, `userId`, `nickname`, optional `profilePictureUrl`) are at the top level of `data`, matching the shape accepted by the `relay` provider and by Lume CNC's bridge.
+- Gifts keep TikTok combo semantics: in-progress ticks have `repeatEnd: false` and `giftType: 1`; completed gifts have `repeatEnd: true` and `giftType: 0`. `diamondCount` is the unit value and `repeatCount` the number of units.
+- Likes carry `likeCount` (batch delta) and, when known, `totalLikeCount`. `chat` carries `comment`; `subscribe` carries `subMonth`; `viewer_count` carries `viewerCount`/`totalViewerCount`.
+- Events without a TikFinity equivalent (`system`, `action`, empty likes) are not sent. Incoming client frames are ignored; the endpoint only streams.
+- The endpoint uses the same no-authentication localhost model as `/ws`; do not expose the server publicly.
 
 ---
 

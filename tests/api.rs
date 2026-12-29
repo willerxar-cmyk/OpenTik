@@ -294,6 +294,87 @@ async fn websocket_sends_hello_broadcasts_events_and_accepts_commands() {
 }
 
 #[tokio::test]
+async fn tikfinity_endpoint_emits_compatible_events() {
+    let srv = spawn_server().await;
+    let client = reqwest::Client::new();
+    let tikfinity_url = format!("{}/tikfinity", srv.base.replace("http://", "ws://"));
+    let mut ws = TestWs::connect(&tikfinity_url).await;
+
+    let res = client
+        .post(format!("{}/api/v1/events/simulate", srv.base))
+        .json(&json!({
+            "type":"like","username":"tikfan","display_name":"Tik Fan",
+            "user_id":"42","count":7
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 200);
+    let like = ws
+        .recv_until(|v| v["event"] == "like" && v["data"]["uniqueId"] == "tikfan")
+        .await;
+    assert_eq!(like["data"]["likeCount"], 7);
+    assert_eq!(like["data"]["userId"], "42");
+    assert_eq!(like["data"]["nickname"], "Tik Fan");
+    assert!(like["data"]["msgId"]
+        .as_str()
+        .is_some_and(|id| !id.is_empty()));
+
+    // Combo em andamento: repeatEnd=false e giftType=1 (o consumidor decide aguardar o fim).
+    let res = client
+        .post(format!("{}/api/v1/events/simulate", srv.base))
+        .json(&json!({
+            "type":"gift","username":"gifter","gift_name":"Lion",
+            "quantity":3,"diamonds":100,"combo_completed":false
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 200);
+    let pending = ws
+        .recv_until(|v| v["event"] == "gift" && v["data"]["uniqueId"] == "gifter")
+        .await;
+    assert_eq!(pending["data"]["giftName"], "Lion");
+    assert_eq!(pending["data"]["diamondCount"], 100);
+    assert_eq!(pending["data"]["repeatCount"], 3);
+    assert_eq!(pending["data"]["repeatEnd"], false);
+    assert_eq!(pending["data"]["giftType"], 1);
+
+    let res = client
+        .post(format!("{}/api/v1/events/simulate", srv.base))
+        .json(&json!({
+            "type":"gift","username":"gifter","gift_name":"Lion",
+            "quantity":3,"diamonds":100,"combo_completed":true
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 200);
+    let gift = ws
+        .recv_until(|v| {
+            v["event"] == "gift"
+                && v["data"]["uniqueId"] == "gifter"
+                && v["data"]["repeatEnd"] == true
+        })
+        .await;
+    assert_eq!(gift["data"]["giftType"], 0);
+    assert_eq!(gift["data"]["repeatCount"], 3);
+
+    let res = client
+        .post(format!("{}/api/v1/events/simulate", srv.base))
+        .json(&json!({"type":"follow","username":"newfollower","display_name":"New Follower"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 200);
+    let follow = ws
+        .recv_until(|v| v["event"] == "follow" && v["data"]["uniqueId"] == "newfollower")
+        .await;
+    assert_eq!(follow["data"]["nickname"], "New Follower");
+    assert_eq!(follow["data"]["userId"], "sim:newfollower");
+}
+
+#[tokio::test]
 async fn sse_stream_sends_hello_and_events() {
     let srv = spawn_server().await;
     let client = reqwest::Client::new();

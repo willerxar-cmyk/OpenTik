@@ -406,8 +406,134 @@ async fn sse_stream(
 // WebSocket
 // ---------------------------------------------------------------------------
 
+/// Converte um evento normalizado no envelope TikFinity (`{ "event", "data" }`)
+/// consumido por overlays/jogos existentes. Retorna `None` para eventos sem
+/// equivalente (system, action, chat vazio, like sem contagem etc.).
+pub fn tikfinity_packet(ev: &LiveEvent) -> Option<Value> {
+    let event_name = match ev.kind.as_str() {
+        "gift" => "gift",
+        "like" => "like",
+        "follow" => "follow",
+        "chat" => "chat",
+        "share" => "share",
+        "subscribe" => "subscribe",
+        "join" => "join",
+        "viewer_count" => "viewer_count",
+        _ => return None,
+    };
+    let mut data = serde_json::Map::new();
+    if event_name != "viewer_count" {
+        let handle = ev
+            .username
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| ev.display_name.clone().filter(|s| !s.trim().is_empty()));
+        let user_id = ev
+            .user_id
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| handle.clone());
+        if handle.is_none() && user_id.is_none() {
+            return None;
+        }
+        let handle = handle.or_else(|| user_id.clone()).unwrap_or_default();
+        data.insert("uniqueId".into(), json!(handle));
+        if let Some(id) = user_id {
+            data.insert("userId".into(), json!(id));
+        }
+        let nickname = ev
+            .display_name
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| handle.clone());
+        data.insert("nickname".into(), json!(nickname));
+        if let Some(avatar) = ev.avatar.as_deref().filter(|s| !s.trim().is_empty()) {
+            data.insert("profilePictureUrl".into(), json!(avatar));
+        }
+    }
+    data.insert("msgId".into(), json!(ev.id));
+    match event_name {
+        "gift" => {
+            let completed = ev.combo_completed.unwrap_or(true);
+            let quantity = ev.quantity.or(ev.repeat_count).unwrap_or(1).max(1);
+            data.insert("giftId".into(), json!(ev.gift_id.unwrap_or(0)));
+            data.insert(
+                "giftName".into(),
+                json!(ev.gift_name.clone().unwrap_or_default()),
+            );
+            data.insert(
+                "diamondCount".into(),
+                json!(ev.diamonds.unwrap_or(0).max(0)),
+            );
+            data.insert("repeatCount".into(), json!(quantity));
+            data.insert("repeatEnd".into(), json!(completed));
+            data.insert("giftType".into(), json!(if completed { 0 } else { 1 }));
+            data.insert(
+                "groupId".into(),
+                json!(ev.group_id.clone().unwrap_or_else(|| "0".to_string())),
+            );
+        }
+        "like" => {
+            let count = ev.count.unwrap_or(0);
+            if count <= 0 {
+                return None;
+            }
+            data.insert("likeCount".into(), json!(count));
+            if let Some(total) = ev.total_likes {
+                data.insert("totalLikeCount".into(), json!(total));
+            }
+        }
+        "chat" => {
+            let message = ev.message.clone().filter(|s| !s.trim().is_empty())?;
+            data.insert("comment".into(), json!(message));
+        }
+        "subscribe" => {
+            data.insert("subMonth".into(), json!(ev.sub_month.unwrap_or(1)));
+        }
+        "viewer_count" => {
+            data.insert("viewerCount".into(), json!(ev.viewers.unwrap_or(0)));
+            data.insert(
+                "totalViewerCount".into(),
+                json!(ev.total_viewers.or(ev.viewers).unwrap_or(0)),
+            );
+        }
+        _ => {}
+    }
+    Some(json!({ "event": event_name, "data": Value::Object(data) }))
+}
+
 async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
     ws.on_upgrade(move |socket| handle_ws(socket, state))
+}
+
+/// `GET /tikfinity`: saída compatível com o Event API do TikFinity.
+async fn tikfinity_ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
+    ws.on_upgrade(move |socket| handle_tikfinity_ws(socket, state))
+}
+
+async fn handle_tikfinity_ws(socket: WebSocket, state: AppState) {
+    let (mut sender, mut receiver) = socket.split();
+    let mut rx = state.subscribe();
+    loop {
+        tokio::select! {
+            incoming = receiver.next() => match incoming {
+                Some(Ok(WsMessage::Close(_))) | Some(Err(_)) | None => break,
+                _ => {}
+            },
+            message = rx.recv() => match message {
+                Ok(ServerMessage::Event(event)) => {
+                    let Some(packet) = tikfinity_packet(&event) else { continue };
+                    let Ok(text) = serde_json::to_string(&packet) else { continue };
+                    if sender.send(WsMessage::Text(text.into())).await.is_err() {
+                        break;
+                    }
+                }
+                Ok(_) => {}
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => break,
+            },
+        }
+    }
 }
 
 async fn handle_ws(socket: WebSocket, state: AppState) {
@@ -555,6 +681,7 @@ pub fn router(state: AppState) -> Router {
         .route("/app.js", get(app_js))
         .route("/favicon.svg", get(favicon))
         .route("/ws", get(ws_handler))
+        .route("/tikfinity", get(tikfinity_ws_handler))
         .route("/api/v1/health", get(health))
         .route("/api/v1/i18n", get(list_locales))
         .route("/api/v1/i18n/{lang}", get(get_locale))
@@ -602,6 +729,7 @@ pub async fn serve(state: AppState, host: &str, port: u16) -> Result<(), String>
     tracing::info!("Panel:     http://{display_host}:{}", local.port());
     tracing::info!("API REST:  http://{display_host}:{}/api/v1", local.port());
     tracing::info!("WebSocket: ws://{display_host}:{}/ws", local.port());
+    tracing::info!("TikFinity: ws://{display_host}:{}/tikfinity", local.port());
     tracing::info!(
         "SSE:       http://{display_host}:{}/api/v1/stream",
         local.port()
@@ -612,4 +740,30 @@ pub async fn serve(state: AppState, host: &str, port: u16) -> Result<(), String>
     axum::serve(listener, router(state))
         .await
         .map_err(|e| format!("Server error: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tikfinity_packet_passes_avatar_and_skips_non_game_events() {
+        let mut ev = LiveEvent::new("follow", "tiktok");
+        ev.username = Some("player".into());
+        ev.display_name = Some("Player".into());
+        ev.user_id = Some("77".into());
+        ev.avatar = Some("https://p16-sign.tiktokcdn.com/a.jpg".into());
+        let packet = tikfinity_packet(&ev).unwrap();
+        assert_eq!(packet["event"], "follow");
+        assert_eq!(packet["data"]["uniqueId"], "player");
+        assert_eq!(packet["data"]["userId"], "77");
+        assert_eq!(
+            packet["data"]["profilePictureUrl"],
+            "https://p16-sign.tiktokcdn.com/a.jpg"
+        );
+        assert!(tikfinity_packet(&LiveEvent::new("action", "rule")).is_none());
+        let mut empty_like = LiveEvent::new("like", "tiktok");
+        empty_like.count = Some(0);
+        assert!(tikfinity_packet(&empty_like).is_none());
+    }
 }

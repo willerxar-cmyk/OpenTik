@@ -37,7 +37,7 @@ One Rust binary exposes a local real-time API (REST + WebSocket + SSE), a full c
 OpenTik receives interactions from a live stream, normalizes them into one JSON event format and fans them out in real time to any local client. Configurable rules turn those events into **actions** (`spawn`, `heal`, `damage`, `give_coins`, `command`, `overlay`, `sound`, `chat_reply`, `custom`) that game plugins execute in the game world.
 
 - **Rust core** (`opentik`): transport, providers, rule engine, gift catalog, viewers/points, statistics, persistence, API and music player.
-- **Local real-time API**: `http://127.0.0.1:21213/api/v1`, `ws://127.0.0.1:21213/ws` and SSE at `/api/v1/stream`. The real-time web transport is WebSocket + SSE (no WebTransport/HTTP-3 in this version).
+- **Local real-time API**: `http://127.0.0.1:21213/api/v1`, `ws://127.0.0.1:21213/ws`, a TikFinity-compatible read-only `ws://127.0.0.1:21213/tikfinity` for overlays/games, and SSE at `/api/v1/stream`. The real-time web transport is WebSocket + SSE (no WebTransport/HTTP-3 in this version).
 - **OpenTik Studio (web)**: embedded in the binary with no front-end build step — dashboard, event monitor, rule editor, simulator, gifts, viewer ranking, music and settings. Default language: **English** (Portuguese included).
 - **OpenTik Studio (native, optional)**: pure-Rust `eframe/egui` window plus native `rodio` music player (`--features desktop -- --studio`). It follows the configured language and branding.
 - **Official game-engine plugins**: Godot 4 addon (autoload + signals + trigger nodes), Unity UPM package (C# client + editor window + sample) and Unreal Engine 5 plugin (C++ subsystem + Blueprint delegates).
@@ -150,7 +150,7 @@ flowchart LR
 | **Likes** | Accumulated `total_likes`; rules fire once per milestone (e.g. every 100) without retroactive triggers. |
 | **Viewers** | In-memory ranking, virtual points (LivePoints), gifts, diamonds, likes, comments, follows, shares. |
 | **Simulator** | Gift with combo flag, chat, batch likes, follow, share, subscribe, join and audience events; also via WebSocket. |
-| **API** | REST `/api/v1/*`, WebSocket `/ws`, SSE `/api/v1/stream`; WS commands `ping`, `simulate`, `connect`, `disconnect`. |
+| **API** | REST `/api/v1/*`, WebSocket `/ws`, TikFinity-compatible read-only `/tikfinity`, SSE `/api/v1/stream`; WS commands `ping`, `simulate`, `connect`, `disconnect`. |
 | **i18n** | Built-in `en` (default) and `pt-BR`; custom locales/overrides in `opentik-data/locales/*.json`; merged over English; web + native studio. |
 | **Customization** | `brand_name`, `brand_tagline`, `language` in config; `custom.css`; `rules.default.json`; `gifts.json`; templates folder. |
 | **Web panel** | Dashboard, events, rules (create/edit/delete/toggle), simulator, gifts, viewers, music and settings. |
@@ -244,7 +244,7 @@ The native studio starts the same local server in a background thread and opens 
 ```bash
 cargo build --release                       # server + embedded web panel
 cargo build --release --features desktop    # also includes the native studio
-cargo test                                  # 28 unit tests + 9 integration tests
+cargo test                                  # 29 unit tests + 10 integration tests
 ```
 
 The binary is written to `target/release/opentik.exe` (Windows) or `target/release/opentik` (Linux/macOS).
@@ -505,7 +505,7 @@ Without a signer, OpenTik attempts the direct handshake and reports an actionabl
 
 Verified in this repository (Windows, Rust 1.96, Node/headless Chrome):
 
-- `cargo test`: **28 unit tests + 9 integration tests** passing — REST, WebSocket, SSE, relay WebSocket with TikFinity format, rules CRUD, config/branding, i18n API (built-in locales, custom locale merge, fallback), custom CSS, music (add/volume/upload/remove/persistence), combos, like milestones, cooldown, dedup, Protobuf codec from synthetic frames, custom rules template and custom gift presets.
+- `cargo test`: **29 unit tests + 10 integration tests** passing — REST, WebSocket, SSE, TikFinity-compatible `/tikfinity` output, relay WebSocket with TikFinity format, rules CRUD, config/branding, i18n API (built-in locales, custom locale merge, fallback), custom CSS, music (add/volume/upload/remove/persistence), combos, like milestones, cooldown, dedup, Protobuf codec from synthetic frames, custom rules template and custom gift presets.
 - `cargo clippy --all-targets -- -D warnings`, `cargo clippy --features desktop -- -D warnings`, `cargo fmt --all -- --check` passing.
 - `cargo build --features desktop` compiles; the native studio window opened and rendered the localized dashboard.
 - Web panel exercised in headless Chrome with no console errors: simulator, English/Portuguese/custom-locale switching, branding change, custom CSS, rule create/edit/delete, like → heal and music page.
