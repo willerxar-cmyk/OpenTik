@@ -1281,8 +1281,15 @@ mod tests {
         };
         let created = state.add_rule(rule.clone()).unwrap();
         assert_eq!(state.rules().len(), initial + 1);
-        let msg = rx.try_recv().unwrap();
-        assert!(matches!(msg, ServerMessage::Rules(_)));
+        // O player de música pode emitir um `Music` inicial antes do `Rules`; drene até encontrá-lo.
+        let mut saw_rules = false;
+        while let Ok(msg) = rx.try_recv() {
+            if matches!(msg, ServerMessage::Rules(_)) {
+                saw_rules = true;
+                break;
+            }
+        }
+        assert!(saw_rules);
 
         let mut edited = rule;
         edited.name = "Teste 2".into();
