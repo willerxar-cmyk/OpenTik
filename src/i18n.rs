@@ -146,15 +146,20 @@ impl I18n {
                 if out.iter().any(|locale| locale.code == code) {
                     continue;
                 }
-                let label = self
-                    .custom(&code)
-                    .and_then(|map| map.get("_meta.label").cloned())
+                let map = self.custom(&code);
+                let label = map
+                    .as_ref()
+                    .and_then(|m| m.get("_meta.label").cloned())
                     .unwrap_or_else(|| code.clone());
+                let dir = map
+                    .as_ref()
+                    .and_then(|m| m.get("_meta.dir").cloned())
+                    .unwrap_or_else(|| "ltr".to_string());
                 out.push(LocaleInfo {
                     code,
                     label,
                     builtin: false,
-                    dir: "ltr".to_string(),
+                    dir,
                 });
             }
         }
